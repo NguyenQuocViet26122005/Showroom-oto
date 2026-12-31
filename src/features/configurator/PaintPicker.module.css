@@ -1,0 +1,43 @@
+.legend { display: flex; justify-content: space-between; gap: var(--s3); width: 100%; padding: 0; margin-bottom: var(--s3); font-weight: 600; }
+.value { font-weight: 400; color: var(--ink-soft); }
+
+.grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: var(--s3) var(--s1); }
+.option {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: start;
+  gap: var(--s2);
+  cursor: pointer;
+  font-size: var(--text-xs);
+  line-height: 1.2;
+  text-align: center;
+  color: var(--ink-soft);
+  -webkit-tap-highlight-color: transparent;
+}
+.dot {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: linear-gradient(145deg, var(--light), var(--dark));
+  /* Inner line keeps white and silver visible on the pale card */
+  box-shadow: inset 0 0 0 1px rgb(33 27 28 / 0.16);
+  outline: 2px solid transparent;
+  outline-offset: 3px;
+  color: #fff;
+  transition: outline-color var(--fast), transform var(--fast) var(--ease-out);
+}
+.dot[data-pale='true'] { color: var(--ink); }
+.dot svg { opacity: 0; transform: scale(0.7); transition: opacity var(--fast), transform var(--fast) var(--ease-out); }
+.option:active .dot { transform: scale(0.94); }
+
+.option:has(input:checked), .option[data-chosen='true'] { color: var(--ink); font-weight: 600; }
+.option:has(input:checked) .dot, .option[data-chosen='true'] .dot { outline-color: var(--accent); }
+.option:has(input:checked) .dot svg, .option[data-own] .dot svg { opacity: 1; transform: none; }
+.option:has(input:focus-visible) .dot { outline: 3px solid var(--ink); }
+
+.option[data-own] .dot { box-shadow: inset 0 0 0 1.5px var(--line-strong); }
+.option input[type='color'] { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }

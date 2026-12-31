@@ -1,0 +1,8 @@
+{
+  // Cloudflare: `npm run deploy` đóng gói rồi tải thư mục dist/ lên. Chỉ có file tĩnh, không có code chạy trên máy chủ.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "showroom-oto",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "assets": { "directory": "./dist" }
+}

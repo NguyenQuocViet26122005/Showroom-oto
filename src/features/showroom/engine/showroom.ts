@@ -1,0 +1,482 @@
+import { gsap } from 'gsap';
+import * as THREE from 'three';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { carIds, cars, type CarId } from '@/data/cars';
+import type { Configuration } from '@/data/configuration';
+import { findPaint, isCustomPaint } from '@/data/paints';
+import { findUpholstery, upholsteries } from '@/data/upholsteries';
+import { bearingFromYaw } from './bearing';
+import { CarModel } from './car-model';
+import { createGrains } from './grains';
+import { CarPaint } from './materials';
+import { createCabinEnvironment, createStudioEnvironment } from './studio';
+import { createDial, createTurnArrows } from './turntable';
+
+export type View = 'exterior' | 'interior';
+
+export interface ShowroomEvents {
+  /** Degrees around the car (0 is head-on), or degrees looked around in the cabin. */
+  onTurn: (degrees: number) => void;
+  onProgress: (ratio: number) => void;
+  onReady: () => void;
+  onThumbnails: (car: CarId, pictures: Record<string, string>) => void;
+  onError: (error: unknown) => void;
+}
+
+const START_YAW = 37, START_PITCH = 7;
+const LOOK_YAW = 24, LOOK_PITCH = -16;
+const DISTANCE = 9.6;
+/** Degrees per millisecond a flick may leave the car with. */
+const MAX_SPIN = 0.35;
+const PAINT_FROM = -3, PAINT_TO = 3.2;
+const cabinOf = (car: CarId) => `${car}-interior`;
+const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const { clamp, degToRad, radToDeg } = THREE.MathUtils;
+
+/** Owns the 3D scene. React only tells it what was chosen and listens to `events`. */
+export class Showroom {
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
+  private readonly turntable = new THREE.Group();
+  private readonly dial = createDial();
+  private readonly arrows = createTurnArrows();
+  private readonly paint = new CarPaint();
+  private readonly loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  private readonly grains = createGrains();
+  private readonly cabinLight: THREE.Texture;
+  private readonly models = new Map<CarId, Promise<CarModel>>();
+  /** Share of each model file that has arrived, 0 to 1. */
+  private readonly progress = new Map<string, number>();
+  private readonly stop = new AbortController();
+  private readonly resizer: ResizeObserver;
+
+  private current: CarModel | null = null;
+  private wanted: Configuration;
+  private view: View = 'exterior';
+  private readonly pose = { yaw: START_YAW, pitch: START_PITCH, zoom: 1, lookYaw: LOOK_YAW, lookPitch: LOOK_PITCH, push: 0 };
+  private spin = 0;
+  private frame = 0;
+  private lastTime = 0;
+  private dragging = false;
+  private readonly photographed = new Set<CarId>();
+  private travel: gsap.core.Tween | null = null;
+  private passage: gsap.core.Timeline | null = null;
+  /** The view on screen; `view` is the one asked for, until the picture has dipped. */
+  private shown: View = 'exterior';
+  /** Where a running button or key turn will end, so that quick presses add up. */
+  private goal: number | null = null;
+  private failed = false;
+  private contextLost = false;
+
+  constructor(
+    private readonly canvas: HTMLCanvasElement,
+    /** The part of the canvas that no panel covers; the car is centred in it. */
+    private readonly clear: HTMLElement,
+    start: Configuration,
+    private readonly events: ShowroomEvents,
+  ) {
+    this.wanted = start;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.1;
+    this.scene.environment = createStudioEnvironment(this.renderer);
+    this.cabinLight = createCabinEnvironment(this.renderer);
+    this.turntable.add(this.dial);
+    this.scene.add(this.turntable, this.arrows);
+    this.paint.begin(findPaint(start.paint));
+    this.paint.begin(findPaint(start.paint));
+
+    const { signal } = this.stop;
+    canvas.addEventListener('pointerdown', this.grab, { signal });
+    canvas.addEventListener('wheel', this.wheel, { signal, passive: false });
+    canvas.addEventListener('webglcontextlost', () => { this.contextLost = true; this.fail(new Error('The graphics context was lost')); }, { signal });
+    this.resizer = new ResizeObserver(() => this.resize());
+    this.resizer.observe(canvas.parentElement!);
+    this.resizer.observe(clear);
+    this.resize();
+    void this.showCar(start.car);
+  }
+
+  // --- Choices ---------------------------------------------------------------------------
+
+  apply(next: Configuration) {
+    const { car, paint, upholstery } = this.wanted;
+    this.wanted = next;
+    if (next.paint !== paint) this.repaint(next.paint, isCustomPaint(next.paint) && isCustomPaint(paint));
+    if (next.upholstery !== upholstery) {
+      this.current?.setUpholstery(findUpholstery(next.upholstery));
+      this.invalidate();
+    }
+    if (next.car !== car) void this.showCar(next.car);
+  }
+
+  /** The new colour travels along the car from nose to tail. */
+  private repaint(id: string, mixing: boolean) {
+    const front = this.paint.sweep.uFront;
+    gsap.killTweensOf(front);
+    this.paint.begin(findPaint(id));
+    // While a custom colour is being mixed, follow the picker directly
+    if (mixing || still() || this.view === 'interior') front.value = PAINT_TO;
+    else gsap.fromTo(front, { value: PAINT_FROM }, { value: PAINT_TO, duration: 0.95, ease: 'power2.inOut', onUpdate: this.invalidate });
+    this.invalidate();
+  }
+
+  private model(id: CarId): Promise<CarModel> {
+    let model = this.models.get(id);
+    if (!model) {
+      model = CarModel.load(cars[id], { loader: this.loader, paint: this.paint, grains: this.grains, cabinLight: this.cabinLight }, (ratio) => this.track(id, ratio));
+      model.then(() => this.track(id, 1), () => { this.models.delete(id); this.progress.delete(id); });
+      this.models.set(id, model);
+    }
+    return model;
+  }
+
+  private async showCar(id: CarId) {
+    this.failed = false;
+    this.reportStatus();
+    try {
+      const leaving = this.current;
+      const [next] = await Promise.all([this.model(id), leaving && this.view === 'exterior' ? this.driveOut(leaving) : null]);
+      if (this.stop.signal.aborted || this.wanted.car !== id) return;
+      if (this.current) this.turntable.remove(this.current.group);
+      next.setUpholstery(findUpholstery(this.wanted.upholstery));
+      next.setInside(this.shown === 'interior');
+      this.current = next;
+      this.turntable.add(next.group);
+      if (this.view === 'exterior') void this.driveIn(next);
+      else next.drive(0);
+      this.invalidate();
+      await this.fetchCabin(next);
+      this.whenIdle(() => { for (const other of carIds) void this.model(other).catch(() => {}); });
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** The cabin comes second. If that fails, it only matters to someone who is going inside. */
+  private async fetchCabin(model: CarModel) {
+    const file = cabinOf(model.car.id);
+    if (!model.cabinReady) {
+      try {
+        await model.loadCabin((ratio) => this.track(file, ratio));
+      } catch (error) {
+        this.progress.delete(file);
+        if (model === this.current && this.view === 'interior') this.fail(error);
+        return;
+      }
+      if (this.stop.signal.aborted) return;
+      this.track(file, 1);
+      model.setUpholstery(findUpholstery(this.wanted.upholstery));
+      this.invalidate();
+    }
+    this.whenIdle(() => void this.photographCabin(model));
+  }
+
+  // --- What is still on its way --------------------------------------------------------------
+
+  private track(file: string, ratio: number) {
+    this.progress.set(file, ratio);
+    this.reportStatus();
+  }
+
+  private reportStatus() {
+    if (this.failed || this.stop.signal.aborted) return;
+    const { car } = this.wanted;
+    const files = this.view === 'interior' ? [car, cabinOf(car)] : [car];
+    const ratio = files.reduce((sum, file) => sum + (this.progress.get(file) ?? 0), 0) / files.length;
+    if (ratio < 1) this.events.onProgress(ratio);
+    else this.events.onReady();
+  }
+
+  private fail(error: unknown) {
+    if (this.stop.signal.aborted) return;
+    this.failed = true;
+    this.events.onError(error);
+  }
+
+  retry() {
+    // A lost graphics context takes every texture with it; the address keeps the configuration
+    if (this.contextLost) location.reload();
+    else void this.showCar(this.wanted.car);
+  }
+
+  // --- Driving ---------------------------------------------------------------------------------
+
+  private driveIn(model: CarModel) {
+    return this.travelTo(model, 8.5, 0, { duration: 1.7, ease: 'power3.out' });
+  }
+
+  private driveOut(model: CarModel) {
+    return this.travelTo(model, model.group.position.x, -9, { duration: 0.75, ease: 'power2.in' });
+  }
+
+  /** Only one car moves at a time: a new trip ends the one before it. */
+  private travelTo(model: CarModel, from: number, to: number, how: { duration: number; ease: string }): Promise<void> {
+    this.travel?.kill();
+    model.drive(still() ? 0 : from);
+    if (still()) return Promise.resolve();
+    const at = { x: from };
+    return new Promise((done) => {
+      this.travel = gsap.to(at, { x: to, ...how, onUpdate: () => { model.drive(at.x); this.invalidate(); }, onComplete: () => { this.travel = null; done(); }, onInterrupt: done });
+    });
+  }
+
+  /** Steps in or out behind a short dip of the picture. */
+  setView(view: View) {
+    if (view === this.view) return;
+    this.view = view;
+    this.spin = 0;
+    this.reportStatus();
+    if (view === 'interior' && this.current && !this.current.cabinReady) void this.fetchCabin(this.current);
+    const quick = still();
+    this.passage?.kill();
+    gsap.killTweensOf([this.canvas, this.pose]);
+    this.goal = null;
+    this.passage = gsap.timeline({ onComplete: () => { this.passage = null; } })
+      .to(this.canvas, { opacity: 0, duration: quick ? 0.08 : 0.2, ease: 'power1.in' })
+      .to(this.pose, { push: quick ? 0 : 1, duration: 0.2, ease: 'power1.in', onUpdate: this.invalidate }, 0)
+      .call(() => this.enter(view))
+      .to(this.canvas, { opacity: 1, duration: quick ? 0.1 : 0.32, ease: 'power1.out' })
+      .fromTo(this.pose, { push: quick ? 0 : 0.6 }, { push: 0, duration: 0.6, ease: 'power3.out', onUpdate: this.invalidate }, '<');
+  }
+
+  private enter(view: View) {
+    this.shown = view;
+    const inside = view === 'interior';
+    Object.assign(this.pose, inside ? { lookYaw: LOOK_YAW, lookPitch: LOOK_PITCH } : { zoom: 1 });
+    this.current?.setInside(inside);
+    this.dial.visible = this.arrows.visible = !inside;
+    this.report();
+    this.invalidate();
+  }
+
+  // --- Turning ---------------------------------------------------------------------------
+
+  turnBy(degrees: number) {
+    this.spin = 0;
+    const key = this.view === 'exterior' ? 'yaw' : 'lookYaw';
+    const to = Math.round((this.goal ?? this.pose[key]) + (key === 'yaw' ? degrees : -degrees));
+    this.goal = to;
+    gsap.to(this.pose, { [key]: to, duration: still() ? 0 : 0.5, ease: 'power3.out', overwrite: 'auto', onUpdate: () => { this.report(); this.invalidate(); }, onComplete: () => { this.goal = null; } });
+  }
+
+  zoomBy(step: number) {
+    this.pose.zoom = clamp(this.pose.zoom * (1 + step), 0.85, 1.9);
+    this.invalidate();
+  }
+
+  private report() {
+    this.events.onTurn(this.view === 'exterior' ? bearingFromYaw(this.pose.yaw) : Math.round(((this.pose.lookYaw % 360) + 360) % 360));
+  }
+
+  private grab = (down: PointerEvent) => {
+    if (down.button !== 0 || this.dragging) return;
+    this.dragging = true;
+    this.spin = 0;
+    this.goal = null;
+    gsap.killTweensOf(this.pose, 'yaw,lookYaw');
+    this.canvas.setPointerCapture(down.pointerId);
+    let { clientX: x, clientY: y, timeStamp: t } = down;
+    const free = down.pointerType !== 'touch'; // on touch, vertical moves scroll the page
+    const release = new AbortController();
+    const { signal } = release;
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== down.pointerId) return;
+      const dx = e.clientX - x, dy = e.clientY - y, dt = Math.max(1, e.timeStamp - t);
+      ({ clientX: x, clientY: y, timeStamp: t } = e);
+      const p = this.pose, inside = this.shown === 'interior';
+      const perPixel = inside ? 0.14 : 200 / Math.max(320, this.clear.clientWidth);
+      if (inside) {
+        p.lookYaw += dx * perPixel;
+        if (free) p.lookPitch = clamp(p.lookPitch + dy * perPixel, -48, 34);
+      } else {
+        p.yaw += dx * perPixel;
+        if (free) p.pitch = clamp(p.pitch + dy * 0.1, 1.5, 32);
+      }
+      this.spin = clamp(this.spin * 0.6 + ((dx * perPixel) / dt) * 0.4, -MAX_SPIN, MAX_SPIN);
+      this.report();
+      this.invalidate();
+    }, { signal });
+    const end = (e: PointerEvent) => {
+      if (e.pointerId !== down.pointerId) return;
+      release.abort();
+      this.dragging = false;
+      if (still() || e.timeStamp - t > 60) this.spin = 0;
+      this.invalidate();
+    };
+    for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, end, { signal });
+  };
+
+  private wheel = (e: WheelEvent) => {
+    // Only where the page itself does not scroll
+    if (this.shown === 'interior' || document.documentElement.scrollHeight > innerHeight + 1) return;
+    e.preventDefault();
+    this.zoomBy(-clamp(e.deltaY, -60, 60) * 0.0012);
+  };
+
+  // --- Drawing -----------------------------------------------------------------------------
+
+  private invalidate = () => {
+    if (!this.frame && !this.stop.signal.aborted) this.frame = requestAnimationFrame(this.tick);
+  };
+
+  private tick = (now: number) => {
+    this.frame = 0;
+    const dt = Math.min(50, now - this.lastTime || 16);
+    this.lastTime = now;
+    if (!this.dragging && Math.abs(this.spin) > 0.002) {
+      this.pose[this.shown === 'interior' ? 'lookYaw' : 'yaw'] += this.spin * dt;
+      this.spin *= Math.exp(-dt / 320);
+      this.report();
+      this.invalidate();
+    }
+    this.place();
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  private resize() {
+    const { clientWidth: w, clientHeight: h } = this.canvas.parentElement!;
+    if (!w || !h) return;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, w < 700 ? 1.75 : 2));
+    this.renderer.setSize(w, h, false);
+    // Resizing clears the canvas, so draw in the same task
+    this.place();
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Puts the camera where the pose says, framed inside the uncovered part of the canvas. */
+  private place(frame?: { width: number; height: number }) {
+    const { camera, pose, turntable } = this;
+    const outer = this.canvas.getBoundingClientRect(), inner = this.clear.getBoundingClientRect();
+    const W = frame?.width ?? outer.width, H = frame?.height ?? outer.height;
+    const area = frame ? { x: 0, y: 0, width: W, height: H } : { x: inner.left - outer.left, y: inner.top - outer.top, width: inner.width, height: inner.height };
+    if (!W || !H || !area.width) return;
+    camera.aspect = W / H;
+    camera.setViewOffset(W, H, W / 2 - (area.x + area.width / 2), H / 2 - (area.y + area.height / 2), W, H);
+    turntable.rotation.y = degToRad(pose.yaw);
+    turntable.updateMatrixWorld(true);
+
+    if (this.shown === 'interior' && this.current) {
+      const focal = Math.max(area.width / (2 * Math.tan(degToRad(38))), area.height / (2 * Math.tan(degToRad(31))));
+      camera.fov = 2 * radToDeg(Math.atan(H / (2 * focal)));
+      camera.near = 0.03;
+      const [x, y, z] = this.current.car.eye, a = degToRad(pose.lookYaw), b = degToRad(pose.lookPitch);
+      const ahead = new THREE.Vector3(-Math.cos(a) * Math.cos(b), Math.sin(b), Math.sin(a) * Math.cos(b));
+      // Turning round, the visitor leans between the front seats to see the back row
+      const lean = THREE.MathUtils.smoothstep(Math.abs(gsap.utils.wrap(-180, 180, pose.lookYaw)), 50, 125);
+      const eye = new THREE.Vector3(x + 0.1 * lean, y + 0.03 * lean, z * (1 - lean)).addScaledVector(ahead, -0.12 * pose.push);
+      const target = eye.clone().add(ahead);
+      camera.position.copy(this.current.group.localToWorld(eye)); // changes `eye` in place
+      camera.lookAt(this.current.group.localToWorld(target));
+    } else {
+      const scale = Math.min(area.width / 6.2, area.height / 2.75) * pose.zoom; // pixels per metre
+      camera.fov = 2 * radToDeg(Math.atan(H / (2 * scale * DISTANCE)));
+      camera.near = 0.5;
+      const b = degToRad(pose.pitch), far = DISTANCE * (1 - 0.22 * pose.push);
+      camera.position.set(0, 0.62 + Math.sin(b) * far, Math.cos(b) * far);
+      camera.lookAt(0, 0.62, 0);
+    }
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    if (this.current) this.paint.sweep.uCarInverse.value.copy(this.current.group.matrixWorld).invert();
+  }
+
+  // --- Pictures ------------------------------------------------------------------------------
+
+  /** Draws one frame at another size and hands it over before the browser can show it. */
+  private picture(width: number, height: number, paintBackground: (g: CanvasRenderingContext2D) => void): HTMLCanvasElement {
+    const out = document.createElement('canvas');
+    out.width = width;
+    out.height = height;
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.place({ width, height });
+    this.renderer.render(this.scene, this.camera);
+    const g = out.getContext('2d')!;
+    paintBackground(g);
+    g.drawImage(this.canvas, 0, 0);
+    return out;
+  }
+
+  /** Temporarily shows the scene in another state, then puts everything back. */
+  private aside<T>(pose: Partial<typeof this.pose>, view: View, work: () => T): T {
+    const before = { pose: { ...this.pose }, shown: this.shown, dial: this.dial.visible };
+    Object.assign(this.pose, pose, { push: 0 });
+    this.shown = view;
+    this.current?.setInside(view === 'interior');
+    this.dial.visible = this.arrows.visible = false;
+    try {
+      return work();
+    } finally {
+      Object.assign(this.pose, before.pose);
+      this.shown = before.shown;
+      this.current?.setInside(before.shown === 'interior');
+      this.dial.visible = this.arrows.visible = before.dial;
+      this.resize();
+    }
+  }
+
+  private async photographCabin(model: CarModel) {
+    const { id } = model.car;
+    if (this.photographed.has(id) || model !== this.current) return;
+    await this.renderer.compileAsync(model.group, this.camera, this.scene);
+    await this.until(() => !this.moving());
+    if (this.stop.signal.aborted || this.photographed.has(id) || model !== this.current) return;
+    this.photographed.add(id);
+    const pictures = this.aside({ lookYaw: LOOK_YAW, lookPitch: LOOK_PITCH - 2 }, 'interior', () => Object.fromEntries(upholsteries.map((u) => {
+      model.setUpholstery(u);
+      return [u.id, this.picture(400, 264, (g) => { g.fillStyle = '#dcd5d3'; g.fillRect(0, 0, 400, 264); }).toDataURL('image/jpeg', 0.86)];
+    })));
+    model.setUpholstery(findUpholstery(this.wanted.upholstery));
+    this.invalidate();
+    this.events.onThumbnails(id, pictures);
+  }
+
+  /** A picture of the configured car for saving and sharing. */
+  async photographCar(): Promise<Blob | null> {
+    const model = await this.model(this.wanted.car).catch(() => null);
+    if (!model) return null;
+    await this.until(() => this.current === model && !this.moving());
+    if (this.stop.signal.aborted) return null;
+    gsap.killTweensOf(this.paint.sweep.uFront);
+    this.paint.sweep.uFront.value = PAINT_TO;
+    const shot = this.aside({ yaw: START_YAW, pitch: START_PITCH, zoom: 0.98 }, 'exterior', () => this.picture(1600, 900, (g) => {
+      const wall = g.createLinearGradient(0, 0, 0, 900);
+      for (const [stop, colour] of [[0, '#d9d0ce'], [0.55, '#ece6e4'], [0.62, '#ddd5d3'], [1, '#cdc4c2']] as const) wall.addColorStop(stop, colour);
+      g.fillStyle = wall;
+      g.fillRect(0, 0, 1600, 900);
+    }));
+    return new Promise((done) => shot.toBlob(done, 'image/png'));
+  }
+
+  private moving() {
+    // Both are cleared when they end; isActive() would still be false before the first frame
+    return this.dragging || Math.abs(this.spin) > 0.002 || this.travel !== null || this.passage !== null || gsap.isTweening(this.pose);
+  }
+
+  private async until(ready: () => boolean) {
+    while (!this.stop.signal.aborted && !ready()) await new Promise((next) => setTimeout(next, 120));
+  }
+
+  private whenIdle(work: () => void) {
+    const run = () => { if (!this.stop.signal.aborted) work(); };
+    if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 2500 });
+    else setTimeout(run, 1800);
+  }
+
+  dispose() {
+    this.stop.abort();
+    this.resizer.disconnect();
+    cancelAnimationFrame(this.frame);
+    gsap.killTweensOf([this.pose, this.canvas, this.paint.sweep.uFront]);
+    for (const model of this.models.values()) void model.then((m) => m.dispose(), () => {});
+    for (const mesh of [this.dial, this.arrows]) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
+    for (const texture of [...Object.values(this.grains), this.cabinLight, this.scene.environment]) texture?.dispose();
+    this.passage?.kill();
+    this.travel?.kill();
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+}

@@ -1,0 +1,107 @@
+import * as THREE from 'three';
+import type { Car } from '@/data/cars';
+
+type RGB = [number, number, number];
+interface Panel { size: [number, number]; at: [number, number, number]; level: number; tint?: number }
+interface Tent { floor: RGB; wall: RGB; ceiling: RGB; panels: Panel[]; blur: number }
+
+/** Renders a lighting set once and keeps only its reflections. */
+function bakeTent(renderer: THREE.WebGLRenderer, { floor, wall, ceiling, panels, blur }: Tent): THREE.Texture {
+  const tent = new THREE.Scene();
+  const tone = (c: RGB) => ({ value: new THREE.Vector3(...c) });
+  tent.add(new THREE.Mesh(
+    new THREE.SphereGeometry(20, 48, 24),
+    new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: { uFloor: tone(floor), uWall: tone(wall), uCeiling: tone(ceiling) },
+      vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `varying vec3 vDir; uniform vec3 uFloor, uWall, uCeiling;
+        void main(){
+          float y = normalize(vDir).y;
+          vec3 c = mix(uWall, uCeiling, smoothstep(0.05, 0.75, y));
+          gl_FragColor = vec4(mix(c, uFloor, smoothstep(0.02, -0.10, y)), 1.0);
+        }`,
+    }),
+  ));
+  for (const { size, at, level, tint = 0xffffff } of panels) {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(...size),
+      // Softboxes fade out at the rim, so highlights on the paint have no hard cut
+      new THREE.ShaderMaterial({
+        side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+        uniforms: { uLight: { value: new THREE.Color(tint).multiplyScalar(level) } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: `varying vec2 vUv; uniform vec3 uLight;
+          void main(){
+            vec2 e = smoothstep(vec2(0.0), vec2(0.16, 0.42), min(vUv, 1.0 - vUv));
+            gl_FragColor = vec4(uLight, e.x * e.y);
+          }`,
+      }),
+    );
+    mesh.position.set(...at);
+    mesh.lookAt(0, 0.6, 0);
+    tent.add(mesh);
+  }
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const { texture } = pmrem.fromScene(tent, blur);
+  pmrem.dispose();
+  tent.traverse((o) => {
+    if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); }
+  });
+  return texture;
+}
+
+/** What the paint reflects: a ceiling panel, two long strips that draw the shoulder line, a pale floor. */
+export const createStudioEnvironment = (renderer: THREE.WebGLRenderer) =>
+  bakeTent(renderer, {
+    floor: [0.46, 0.44, 0.44], wall: [0.34, 0.325, 0.325], ceiling: [0.12, 0.12, 0.125], blur: 0.012,
+    panels: [
+      { size: [10, 3.6], at: [0, 8, -0.6], level: 5 },
+      { size: [15, 2], at: [0, 3.2, 9], level: 5 },
+      { size: [15, 1.7], at: [0, 4.2, -9], level: 3 },
+      { size: [2.2, 4.5], at: [-11, 3, 5], level: 3.6, tint: 0xfff6ef },
+      { size: [2.2, 4.5], at: [11, 3, 4], level: 2.6, tint: 0xf2f6ff },
+    ],
+  });
+
+/** Daylight as the cabin sees it: bright through every window, brightest through the windscreen. */
+export const createCabinEnvironment = (renderer: THREE.WebGLRenderer) =>
+  bakeTent(renderer, {
+    floor: [0.42, 0.41, 0.4], wall: [1.15, 1.13, 1.12], ceiling: [1.25, 1.24, 1.24], blur: 0.03,
+    panels: [
+      { size: [9, 3.6], at: [-9, 5, 0], level: 5 },
+      { size: [8, 2.2], at: [1, 4, 9], level: 3.4 },
+      { size: [8, 2.2], at: [1, 4, -9], level: 3.4 },
+    ],
+  });
+
+/** Soft contact shadow computed from the footprint; no shadow map to redraw every frame. */
+export function createGroundShadow(car: Car): THREE.Mesh {
+  const W = 320, H = 192;
+  const spanX = car.size.length + 2.6, spanZ = car.size.width + 2.6;
+  const data = new Uint8Array(W * H * 4);
+  const falloff = (d: number, s: number) => (d <= 0 ? 1 : Math.exp(-(d * d) / (2 * s * s)));
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      const x = (i / (W - 1) - 0.5) * spanX, z = Math.abs((j / (H - 1) - 0.5) * spanZ);
+      const qx = Math.abs(x) - (car.size.length / 2 - 0.55), qz = z - (car.size.width / 2 - 0.42);
+      const body = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - 0.22;
+      let shade = 0.52 * falloff(body, 0.34) + 0.3 * falloff(body + 0.1, 0.1);
+      for (const a of car.axles) {
+        const tyre = Math.hypot(Math.max(Math.abs(x - a) - 0.1, 0), Math.max(Math.abs(z - (car.size.width / 2 - 0.15)) - 0.1, 0));
+        shade = Math.max(shade, 0.96 * falloff(tyre, 0.09));
+      }
+      data[(j * W + i) * 4 + 3] = Math.round(Math.min(1, shade) * 255);
+    }
+  const texture = new THREE.DataTexture(data, W, H);
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
+  const mesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(spanX, spanZ),
+    new THREE.MeshBasicMaterial({ map: texture, color: 0x1c1517, transparent: true, depthWrite: false, toneMapped: false }),
+  );
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.y = 0.002;
+  mesh.renderOrder = -1;
+  return mesh;
+}

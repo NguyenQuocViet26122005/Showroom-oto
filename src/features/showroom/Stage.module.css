@@ -1,0 +1,48 @@
+.host { position: absolute; inset: 0; }
+.host canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  /* Sideways drags turn the car; up and down still scrolls the page */
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.host canvas:active { cursor: grabbing; }
+
+/* The part no panel covers. Presses go through to the canvas. */
+.clear { position: relative; display: flex; flex-direction: column; align-items: center; min-height: 0; height: 100%; pointer-events: none; }
+.clear > * { pointer-events: auto; }
+.space { flex: 1; width: 100%; min-height: 0; pointer-events: none; }
+
+.status { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+.loading {
+  display: grid;
+  gap: var(--s3);
+  width: 17rem;
+  padding: var(--s4) var(--s5);
+  border-radius: var(--r-card);
+  background: var(--card); /* the cabin behind it can be dark or light */
+  text-align: center;
+  font-weight: 500;
+  /* Appears only when loading takes long enough to notice */
+  animation: appear 300ms 250ms both;
+}
+@keyframes appear { from { opacity: 0; } }
+.track { height: 3px; border-radius: 2px; background: rgb(91 21 40 / 0.18); overflow: hidden; }
+.track span { display: block; height: 100%; background: var(--accent); transform-origin: left; transition: transform 200ms linear; }
+
+.failed {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  display: grid;
+  justify-items: center;
+  gap: var(--s4);
+  width: min(26rem, calc(100% - 2rem));
+  padding: var(--s5);
+  border-radius: var(--r-card);
+  background: var(--card);
+  text-align: center;
+}

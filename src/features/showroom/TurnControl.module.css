@@ -1,0 +1,30 @@
+.pill {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 6px 20px -10px rgb(60 30 36 / 0.45);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pill button {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  transition: transform var(--fast) var(--ease-out), background-color var(--fast);
+}
+.pill button:active { transform: scale(0.94); }
+@media (hover: hover) { .pill button:hover { background: var(--card-sunk); } }
+
+/* Both texts share one cell, so the pill keeps its width */
+.readout { display: grid; justify-items: center; align-items: center; min-height: 44px; padding: 0 var(--s2); border-radius: 8px; font-variant-numeric: tabular-nums; }
+.readout span { grid-area: 1 / 1; white-space: nowrap; opacity: 0; transition: opacity var(--fast); }
+.readout span[data-shown='true'] { opacity: 1; }

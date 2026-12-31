@@ -1,0 +1,22 @@
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 var(--s4);
+  border: 1.5px solid var(--accent);
+  border-radius: var(--r-control);
+  font-weight: 600;
+  font-size: var(--text-sm);
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+  transition: transform var(--fast) var(--ease-out), background-color var(--fast);
+}
+.button:active { transform: scale(0.97); }
+.filled { background: var(--accent); color: var(--on-accent); }
+.outlined { background: transparent; color: var(--ink); border-color: var(--line-strong); }
+@media (hover: hover) {
+  .filled:hover { background: var(--accent-deep); }
+  .outlined:hover { background: var(--card-sunk); }
+}
