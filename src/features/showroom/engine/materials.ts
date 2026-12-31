@@ -23,7 +23,7 @@ function occluded<T extends THREE.Material>(material: T): T {
 }
 
 /** Light bounces around a cabin many times, so its dark corners are lifted a little. */
-const shadeCabin = (shader: THREE.WebGLProgramParametersWithUniforms) => shadeByOcclusion(shader, '0.05 + 1.05 * pow(_ao, 0.62)');
+const shadeCabin = (shader: THREE.WebGLProgramParametersWithUniforms) => shadeByOcclusion(shader, '0.062 + 1.19 * pow(_ao, 0.68)');
 function indoors<T extends THREE.Material>(material: T): T {
   material.onBeforeCompile = shadeCabin;
   return material;
@@ -137,19 +137,21 @@ export function createInteriorMaterials(textures: CabinTextures, grain: Grains, 
     dashTop: fabric(0.66, leather),
     dashLower: fabric(0.66, leather),
     door: fabric(0.64, leather),
-    decor: fabric(0.55, { map: grain.wood, size: 0.26, bump: 0.00016, tint: 0.62 }),
+    decor: fabric(0.43, { map: grain.wood, size: 0.38, bump: 0.00022, tint: 0.81 }, 1.16),
     lining: fabric(0.95, { map: grain.weave, size: 0.02, bump: 0.0001, tint: 0.18 }, 0.8),
     carpet: fabric(1, { map: grain.weave, size: 0.03, bump: 0.0006, tint: 0.4 }, 0.5),
     speaker: fabric(0.5, { map: grain.perforation, size: 0.018, bump: 0.0003, tint: 0.85 }),
     wheel: fabric(0.52, leather),
     stitch: plain({ roughness: 0.8 }),
-    metal: occluded(standard({ color: 0xc9cacb, roughness: 0.24, metalness: 1, envMapIntensity: 1.5, side: THREE.DoubleSide })),
+    metal: plain({ color: 0xd6d6d2, roughness: 0.26, metalness: 0.86, envMapIntensity: 1.32 }),
+    ambient: new THREE.MeshBasicMaterial({ color: 0xffdeb0, toneMapped: false }),
     crystal: indoors(new THREE.MeshPhysicalMaterial({ envMap, color: 0xb9bec2, roughness: 0.08, metalness: 0.85, clearcoat: 1, flatShading: true })),
     black: indoors(new THREE.MeshPhysicalMaterial({ envMap, color: 0x0a0b0c, roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.12, side: THREE.DoubleSide })),
     gap: plain({ color: 0x030303, roughness: 0.9, envMapIntensity: 0.2 }),
     gapSoft: plain({ color: 0x0c0c0d, roughness: 0.8 }),
     rubber: plain({ color: 0x101112, roughness: 0.85 }),
-    mirror: standard({ color: 0x8d9498, roughness: 0.04, metalness: 1 }),
+    release: plain({ color: 0xa3121b, roughness: 0.45 }),
+    mirror: new THREE.MeshBasicMaterial({ color: 0xb5bfc5 }),
     screen: display(textures.main),
     cluster: display(textures.cluster),
     keysLeft: print(textures.keysLeft),
@@ -159,6 +161,6 @@ export function createInteriorMaterials(textures: CabinTextures, grain: Grains, 
 }
 
 export function tintInterior(materials: Record<string, THREE.Material>, { tones }: Upholstery) {
-  const fixed = { wheel: '#232426', speaker: '#2c2d2f' };
+  const fixed = { wheel: '#232426', speaker: '#777a7b' };
   for (const [name, tone] of Object.entries({ ...tones, seatPerf: tones.seat, ...fixed })) (materials[name] as THREE.MeshStandardMaterial).color.set(tone);
 }

@@ -14,7 +14,7 @@ interface Shared { loader: GLTFLoader; paint: CarPaint; grains: Grains; cabinLig
 // Large silhouettes remain visible through tinted windows. Small fittings need
 // their detailed materials only when the camera is in the cabin.
 const throughGlass = new Set(['seat', 'seatPerf', 'dashTop', 'wheel', 'black', 'mirror', 'carpet']);
-const outsideOnly = new Set(['liner', 'grille', 'plate', 'tailLamp', 'drl', 'chrome']);
+const outsideOnly = new Set(['liner', 'grille', 'plate', 'tailLamp', 'drl', 'chrome', 'cladding']);
 
 function dress(root: THREE.Object3D, materials: Record<string, THREE.Material>, hide: (name: string) => boolean) {
   const details: THREE.Mesh[] = [];
@@ -37,6 +37,9 @@ export class CarModel {
   private readonly outsideDetails: THREE.Mesh[];
   private cabinDetails: THREE.Mesh[] = [];
   private inside = false;
+  private rearView?: THREE.WebGLRenderTarget;
+  private mirrorDirty = true;
+  private trim = '';
   private cabin: Promise<void> | null = null;
   cabinReady = false;
 
@@ -58,7 +61,7 @@ export class CarModel {
     const gltf = await shared.loader.parseAsync(await fetchModel(car.id, onProgress), '');
     const exterior = createExteriorMaterials(shared.paint, createPlate(car));
     const interior = createInteriorMaterials(
-      { main: createCentreScreen(car), cluster: createClusterScreen(), badge: createBossBadge(car), ...createWheelKeys() },
+      { main: createCentreScreen(car), cluster: createClusterScreen(), badge: createBossBadge(), ...createWheelKeys() },
       shared.grains, shared.cabinLight, shared.paint.sweep.uCarInverse,
     );
     exterior.lining = interior.lining!;
@@ -80,7 +83,37 @@ export class CarModel {
   }
 
   setUpholstery(upholstery: Upholstery) {
+    if (this.trim === upholstery.id) return;
+    this.trim = upholstery.id;
+    this.mirrorDirty = true;
     tintInterior(this.interior, upholstery);
+  }
+
+  /** The mirror sees a fixed rearward view. Refresh only after a cabin change. */
+  reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
+    if (!this.inside || !this.cabinReady || !this.mirrorDirty) return;
+    const mirror = this.interior.mirror as THREE.MeshBasicMaterial;
+    const buffer = this.rearView ??= new THREE.WebGLRenderTarget(512, 120);
+    const camera = new THREE.PerspectiveCamera(14, buffer.width / buffer.height, 0.06, 60);
+    const y = this.car.eye[1] + 0.14;
+    camera.position.copy(this.group.localToWorld(new THREE.Vector3(-0.17, y, 0)));
+    camera.lookAt(this.group.localToWorld(new THREE.Vector3(1.7, y - 0.19, 0)));
+    const previous = renderer.getRenderTarget();
+    mirror.visible = false;
+    try {
+      renderer.setRenderTarget(buffer);
+      renderer.render(scene, camera);
+    } finally {
+      renderer.setRenderTarget(previous);
+      mirror.visible = true;
+    }
+    if (!mirror.map) {
+      buffer.texture.repeat.x = -1;
+      buffer.texture.offset.x = 1;
+      mirror.map = buffer.texture;
+      mirror.needsUpdate = true;
+    }
+    this.mirrorDirty = false;
   }
 
   /** From inside, the windows should be clear and seen from their back faces. */
@@ -102,10 +135,11 @@ export class CarModel {
   }
 
   dispose() {
+    this.rearView?.dispose();
     const materials = new Set([...Object.values(this.exterior), ...Object.values(this.interior)]);
     this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     for (const m of materials) {
-      if ('map' in m && m.map instanceof THREE.Texture) m.map.dispose();
+      if ('map' in m && m.map instanceof THREE.Texture && !m.map.isRenderTargetTexture) m.map.dispose();
       m.dispose();
     }
     const shadow = this.shadow.material as THREE.MeshBasicMaterial;

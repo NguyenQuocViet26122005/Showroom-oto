@@ -153,13 +153,13 @@ export const createWheelKeys = () => ({
   keysRight: keys([['voice', 150, 62], ['left', 70, 130], ['right', 238, 130], ['up', 150, 188]]),
 });
 
-/** The model name on the steering-wheel boss. */
-export const createBossBadge = (car: Car) =>
+/** The wordmark on the steering-wheel boss. */
+export const createBossBadge = () =>
   canvasTexture(360, 92, (g) => {
     g.fillStyle = '#d5d8da';
     g.font = `700 74px ${FONT}`;
     g.textAlign = 'center';
-    g.fillText(car.name, 180, 70);
+    g.fillText('VOLVO', 180, 70, 340);
   });
 
 /** Number plate carrying the model name, as on a show car. */

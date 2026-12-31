@@ -14,7 +14,7 @@ export interface Car {
 }
 
 export const cars: Record<CarId, Car> = {
-  es90: { id: 'es90', name: 'ES90', body: 'sedan', size: { length: 5.0, width: 1.942, height: 1.547 }, axles: [-1.6, 1.5], eye: [0.56, 1.22, -0.24], page: 'https://www.volvocars.vn/es90' },
-  ex90: { id: 'ex90', name: 'EX90', body: 'suv', size: { length: 5.037, width: 1.964, height: 1.747 }, axles: [-1.592, 1.393], eye: [0.58, 1.35, -0.24], page: 'https://www.volvocars.com/en-vn/cars/ex90-electric/' },
+  es90: { id: 'es90', name: 'ES90', body: 'sedan', size: { length: 5.0, width: 1.942, height: 1.547 }, axles: [-1.6, 1.5], eye: [0.59, 1.205, -0.055], page: 'https://www.volvocars.vn/es90' },
+  ex90: { id: 'ex90', name: 'EX90', body: 'suv', size: { length: 5.037, width: 1.964, height: 1.747 }, axles: [-1.592, 1.393], eye: [0.6, 1.34, -0.055], page: 'https://www.volvocars.com/en-vn/cars/ex90-electric/' },
 };
 export const carIds = Object.keys(cars) as CarId[];

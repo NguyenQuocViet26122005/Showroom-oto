@@ -1,18 +1,25 @@
 import { expect, it } from 'vitest';
-import { MotionResolution, stillRatio } from './resolution';
+import { bestRatio, Sharpness } from './resolution';
+
+const run = (sharpness: Sharpness, frames: number[]) => frames.map((ms) => sharpness.sample(ms)).filter(Boolean).length;
 
 it('caps the backing buffer even on large and high-density screens', () => {
-  expect(stillRatio(390, 420, 3)).toBe(2.5);
-  expect(stillRatio(1440, 900, 1)).toBeGreaterThan(1);
-  expect(stillRatio(3840, 2160, 2) ** 2 * 3840 * 2160).toBeLessThanOrEqual(3_600_001);
+  expect(bestRatio(390, 420, 3)).toBe(2.5);
+  expect(bestRatio(1440, 900, 1)).toBeGreaterThan(1);
+  expect(bestRatio(3840, 2160, 2) ** 2 * 3840 * 2160).toBeLessThanOrEqual(3_600_001);
 });
 
-it('tolerates a stutter, scales down for sustained load and starts fresh after idle', () => {
-  const quality = new MotionResolution();
-  for (const ms of [170, 17, 40, 17, 17]) expect(quality.sample(ms, 2, 3)).toBe(2);
-  for (let i = 0; i < 5; i++) quality.sample(33, 2, 3);
-  expect(quality.sample(17, 2, 3)).toBe(1.6);
-  for (let i = 0; i < 50; i++) quality.sample(50, 1.35, 1);
-  expect(quality.sample(17, 1.35, 1)).toBe(0.75);
-  expect(quality.sample(300, 1.35, 1)).toBe(1);
+it('keeps the car as sharp in motion as at rest, through stutters and pauses', () => {
+  const sharpness = new Sharpness();
+  expect(run(sharpness, Array.from({ length: 300 }, (_, i) => (i % 90 === 0 ? 170 : i % 5 === 0 ? 40 : 17)))).toBe(0);
+  expect(sharpness.ratio(1440, 860, 1.25)).toBe(1.6);
+});
+
+it('eases a slow device once and never below its own screen', () => {
+  const sharpness = new Sharpness();
+  expect(run(sharpness, Array(200).fill(40))).toBe(1);
+  expect(run(new Sharpness(), Array.from({ length: 300 }, (_, i) => (i % 2 ? 33 : 17)))).toBe(1);
+  expect(sharpness.ratio(1440, 860, 1.25)).toBe(1.25);
+  expect(sharpness.ratio(1440, 860, 1)).toBe(1);
+  expect(sharpness.ratio(390, 370, 3)).toBe(2);
 });

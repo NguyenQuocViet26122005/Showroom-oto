@@ -4,7 +4,7 @@ import { illuminate, voxelise } from '../lib/light.ts';
 import { curve, mix, smax, smin, smoothstep, type V2, type V3 } from '../lib/math.ts';
 import { finish, groupBy, split, type Part } from '../lib/mesh.ts';
 import { fromCabin, patch, ribbon, stitches, trace, tube, type Projector } from '../lib/project.ts';
-import { mask, polygonDistance, rect, roundPolygon, spline } from '../lib/shapes2d.ts';
+import { circle, mask, polygonDistance, rect, roundPolygon, spline } from '../lib/shapes2d.ts';
 import { blob, box, crease, level, lathe, plate, transform } from '../lib/solid.ts';
 import { createShell } from './shell.ts';
 
@@ -44,7 +44,9 @@ function seatField({ half, bolster, heads, seam, head }: SeatShape): Field {
   const groove = (d: number) => 0.0055 * Math.exp(-((d / 0.0052) ** 2));
   return (x, y, zSigned) => {
     const z = Math.abs(zSigned);
-    const side = smoothstep(seam * 0.96, half * 0.93, z) * bolster;
+    const bench = heads.length === 3;
+    const side = smoothstep(seam * 0.96, half * 0.93, z) * bolster
+      + (bench ? 0.038 * smoothstep(0.13, 0.205, Math.abs(z - 0.413)) * smoothstep(0.125, 0.185, z) : 0);
     const roll = 0.045 * smoothstep(-0.2, -0.36, x + 0.0);
     const pillow = 0.007 * Math.cos(Math.min(1, z / seam) * Math.PI * 0.5);
     let cushion = box(x + 0.09, y + 0.075 - side * 0.5 + roll - pillow, z, 0.275, 0.088 + side * 0.42, half, 0.052);
@@ -53,11 +55,16 @@ function seatField({ half, bolster, heads, seam, head }: SeatShape): Field {
     let back = box(u - 0.3, v - side * 0.55 + 0.024 + 0.028 * Math.cos(u * 5.2) - pillow, z, 0.335, 0.062 + side * 0.48, taper, 0.048);
     // Sewn channels: centre panel edges, then the cross seams that split cushion and back.
     if (cushion < 0.03) cushion += groove(z - seam) + (z < seam ? groove(x + 0.285) + groove(x + 0.015) : 0);
-    if (back < 0.03 && v > -0.05) back += groove(z - seam + 0.02 * smoothstep(0.3, 0.6, u)) + (z < seam ? groove(u - 0.135) + groove(u - 0.5) : 0);
+    if (back < 0.03 && v > -0.05) {
+      back += groove(z - seam + 0.02 * smoothstep(0.3, 0.6, u)) + (z < seam ? groove(u - 0.135) + groove(u - 0.5) : 0);
+      if (heads.length > 1) back += groove(z - 0.185) * 1.8;
+      if (z < seam && u > 0.14 && u < 0.49 && (!bench || z > 0.18)) back += groove(u - 0.34 - (bench ? Math.abs(z - 0.413) : z) * 0.12) * 0.55;
+    }
     let d = smin(cushion, back, 0.025);
     for (const h of heads) {
       const w = zSigned - h;
-      d = Math.min(d, box(u - head, v - 0.012 + 0.6 * w * w, w, 0.088, 0.046, 0.132, 0.042));
+      const center = bench && h === 0;
+      d = Math.min(d, box(u - head + (center ? 0.03 : 0), v - 0.012 + 0.6 * w * w, w, center ? 0.072 : 0.088, 0.046, center ? 0.11 : 0.132, 0.042));
     }
     return d * 0.88;
   };
@@ -70,7 +77,7 @@ function buildSeat(shape: SeatShape, h: number): Part[] {
     const [u, v] = onBack(x, y), w = Math.abs(z) - seam + 0.012;
     const onCushion = Math.max(w, Math.abs(x + 0.15) - 0.12, 0.0 - y - 0.03);
     const onBackrest = Math.max(w + 0.02 * smoothstep(0.3, 0.6, u), Math.abs(u - 0.318) - 0.17, -v);
-    return Math.min(onCushion, onBackrest);
+    return Math.max(Math.min(onCushion, onBackrest), heads.length === 3 ? 0.237 - Math.abs(z) : -1);
   };
   const wide = half + 0.05;
   const skin = split(polygonise(field, [-0.42, -0.24, -wide], [0.64, 0.88, wide], h), inPanel, field);
@@ -80,6 +87,11 @@ function buildSeat(shape: SeatShape, h: number): Part[] {
   for (const s of [1, -1]) {
     parts.push(...stitches('stitch', trace(field, [[s * (seam + 0.012), 0.13], [s * (seam + 0.01), 0.3], [s * (seam - 0.008), 0.55]], fromAhead, 0.0004)));
     parts.push(...stitches('stitch', trace(field, [[-0.33, s * (seam + 0.012)], [0.03, s * (seam + 0.012)]], above, 0.0004)));
+  }
+  const joins = heads.length > 1 ? [-0.185, 0.185] : [];
+  for (const seamZ of joins) {
+    parts.push(ribbon(field, 'gapSoft', [[seamZ, 0.12], [seamZ, 0.56]], 0.0028, fromAhead, { step: 0.008, lift: 0.002 }));
+    parts.push(...stitches('stitch', trace(field, [[seamZ * 1.05, 0.13], [seamZ * 1.05, 0.56]], fromAhead, 0.0007)));
   }
   for (const z of heads) for (const s of [0.05, -0.05]) {
     const post = (u: number): V3 => [0.13 + u * LS - 0.0 * LC, 0.02 + u * LC, z + s];
@@ -126,7 +138,10 @@ function buildSteeringWheel(): Part[] {
     const frame: V2[] = [[0.172, 0.034], [0.178, 0.03], [0.1755, -0.022], [0.137, -0.0445], [0.096, -0.058], [0.062, -0.082], [0.047, -0.12], [0.037, -0.17], [0.0235, -0.17], [0.0325, -0.118], [0.046, -0.08], [0.079, -0.053], [0.093, -0.046], [0.133, -0.036], [0.1695, -0.0165]];
     parts.push(plate('metal', roundPolygon(mirrored(frame, s), 0.006, 3), (r) => 0.0105 - 0.05 * Math.max(0, r - 0.1), 0.014, 0.002));
   }
-  parts.push(plate('wheel', roundPolygon([[-0.05, -0.055], [0.05, -0.055], [0.034, -0.166], [-0.034, -0.166]], 0.012), () => -0.006, 0.016));
+  for (const s of [-1, 1]) {
+    parts.push(plate('wheel', roundPolygon(mirrored([[0.022, -0.052], [0.075, -0.04], [0.045, -0.11], [0.032, -0.17], [0.018, -0.17]], s), 0.009), () => -0.003, 0.015));
+    parts.push(shift(slab('metal', 0.016, 0.005, 0.002, 0.003), [s * 0.127, 0, 0.012]));
+  }
   return parts;
 }
 
@@ -189,8 +204,8 @@ export function buildInterior(spec: CarSpec, h: number): Part[] {
   for (const z of [-0.66, -0.24, 0.24, 0.66]) parts.push(shift(blob('metal', (x, y, w) => box(x, y, w, 0.012, 0.0085, 0.006, 0.004), [-0.02, -0.016, -0.014], [0.02, 0.016, 0.014], 0.003), at(2.068 + bend(z), 0.921, z)));
 
   // Wood band that drops around the centre display, edged in metal
-  const drop = 0.642;
-  const wing: V2[] = [[0.845, 0.899], [0.852, 0.86], [0.842, 0.812], [0.5, 0.806], [0.33, 0.795], [0.235, 0.762], [0.188, 0.7], [0.172, drop]];
+  const drop = 0.678;
+  const wing: V2[] = [[0.845, 0.899], [0.852, 0.86], [0.842, 0.824], [0.5, 0.816], [0.33, 0.814], [0.217, 0.802], [0.164, 0.739], [0.145, drop]];
   const decor: V2[] = [[-0.6, 0.9], [0, 0.9], [0.6, 0.9], ...wing, ...[...wing].reverse().map(([z, y]): V2 => [-z, y])];
   const smoothDecor = roundPolygon(decor, 0.03, 5);
   parts.push(patch(dash, 'decor', smoothDecor, fromSeats, { size: 0.016, lift: 0.0025 }));
@@ -198,18 +213,26 @@ export function buildInterior(spec: CarSpec, h: number): Part[] {
   // One unbroken metal edge: under the band, down beside the display and across its foot
   const half = [...edge.slice(9, -9), [0.158, drop + 0.006], [0.135, drop]] as V2[];
   parts.push(tube('metal', trace(dash, [...half, ...[...half].reverse().map(([z, y]): V2 => [-z, y])], fromSeats, 0.0035, 0.008), 0.0036, 10));
+  // Recessed light guide and satin rail just below the vent slot.
+  parts.push(tube('ambient', trace(dash, [[-0.836, 0.898], [0.836, 0.898]], fromSeats, 0.004, 0.009), 0.00165, 6));
+  parts.push(tube('metal', trace(dash, [[-0.84, 0.905], [0.84, 0.905]], fromSeats, 0.003, 0.01), 0.0028, 8));
+  parts.push(ribbon(dash, 'gapSoft', roundPolygon([[-0.784, 0.798], [-0.25, 0.789], [-0.236, 0.601], [-0.73, 0.603]], 0.024), 0.0025, fromSeats, { closed: true, lift: 0.0025 }));
 
   // Sewn seam on the pad, speaker puck
   parts.push(...stitches('stitch', trace(dash, spline([[2.015, -0.8], [1.985, -0.4], [1.985, 0], [1.985, 0.4], [2.015, 0.8]], 14), fromAbove, 0.0002, 0.02)));
   const puck: Field = (x, y, z) => smax(box(x - 1.72 - dx, y - 1.05 - dy, z, 0.085, 0.034, 0.105, 0.012), Math.abs(z) * 0.8 + (x - 1.72 - dx) * 0.36 - 0.092, 0.012) * 0.9;
   const puckSkin = split(polygonise(puck, at(1.6, 0.99, -0.14), at(1.84, 1.11, 0.14), 0.006), (_x, y) => 1.0775 + dy - y, puck);
   for (const [name, mesh] of groupBy(puckSkin, (_x, y) => (y > 1.0775 + dy ? 'speaker' : 'black'))) parts.push(finish(name, mesh, puck));
+  const tweeter = at(1.806, 1.093, 0);
+  parts.push(mount(lathe('black', [[0, 0.032], [-0.06, 0.031], [-0.102, 0.02], [-0.128, 0]], 40), tweeter, 0.12));
+  parts.push(mount(lathe('metal', [[0, 0.026], [0.005, 0.027], [0.005, 0.031], [-0.006, 0.032]], 40), tweeter, 0.12));
+  parts.push(mount(lathe('speaker', [[0.008, 0], [0.006, 0.018], [0.004, 0.027]], 36), tweeter, 0.12));
 
   // --- Displays ---
   const main = at(2.165, 0.876, 0), tilt = 0.17;
-  parts.push(...[slab('black', 0.268, 0.412, 0.017, 0.013, 0, 0.003), panel('screen', 0.252, 0.396, 0.0007)].map((p) => mount(p, main, tilt)));
+  parts.push(...[slab('metal', 0.218, 0.33, 0.015, 0.015, -0.002, 0.002), slab('black', 0.215, 0.327, 0.014, 0.005, 0, 0.002), panel('screen', 0.198, 0.311, 0.001)].map((p) => mount(p, main, tilt)));
   const cluster = at(2.128, 0.972, DRIVER);
-  parts.push(...[slab('black', 0.302, 0.122, 0.017, 0.012), panel('cluster', 0.288, 0.108, 0.0007)].map((p) => mount(p, cluster, 0.14)));
+  parts.push(...[slab('black', 0.244, 0.1, 0.014, 0.012), panel('cluster', 0.23, 0.084, 0.0009)].map((p) => mount(p, cluster, 0.14)));
   parts.push(tube('black', [at(2.115, 0.95, DRIVER), at(2.05, 0.9, DRIVER)], 0.02, 14));
 
   // --- Steering wheel, column, stalks ---
@@ -246,10 +269,20 @@ export function buildInterior(spec: CarSpec, h: number): Part[] {
   both((s) => tube('metal', trace(console_, spline([[2.17, s * 0.112], [2.2, s * 0.121], [2.45, s * 0.1265], [2.78, s * 0.1265]], 10), fromAbove, 0.002, 0.012), 0.0031, 10));
   parts.push(tube('metal', trace(console_, [[2.406, -0.09], [2.406, 0.09]], fromAbove, 0.0045, 0.02), 0.0055, 12));
   const upright = (part: Part, p: V3) => transform(part, ([a, b, c]) => [a + p[0], c + p[1], b + p[2]], ([a, b, c]) => [a, c, b]);
-  const knob = at(2.52, 0.652, 0.055);
+  // Ribbed charging pad, engraved charge symbol and the central audio control.
+  for (let i = -6; i <= 6; i++) {
+    parts.push(tube('rubber', [at(2.234, 0.635, i * 0.013), at(2.375, 0.635, i * 0.013)], 0.0018, 6));
+  }
+  parts.push(upright(plate('metal', [[-0.021, 0.003], [0.002, -0.01], [0.002, -0.002], [0.021, -0.005], [-0.002, 0.01], [-0.002, 0.002]], () => 0, 0.001, 0.0003), at(2.302, 0.637, 0)));
+  const knob = at(2.478, 0.652, 0);
   parts.push(upright(lathe('black', [[0.0, 0.0365], [0.007, 0.0365], [0.0085, 0.0345], [0.0085, 0.028]].reverse() as V2[], 64), knob));
   parts.push(upright(lathe('metal', [[0.0085, 0.0315], [0.027, 0.0305], [0.0295, 0.0285], [0.0295, 0.0235]].reverse() as V2[], 64), knob));
   parts.push(upright(lathe('crystal', [[0.0285, 0.0238], [0.0305, 0.02], [0.0318, 0.011], [0.032, 0]].reverse() as V2[], 64), knob));
+  for (let i = 0; i < 48; i++) {
+    const a = i * Math.PI / 24;
+    const edge = (h: number, phase: number): V3 => [knob[0] + 0.031 * Math.sin(a + phase), knob[1] + h, knob[2] + 0.031 * Math.cos(a + phase)];
+    parts.push(tube('metal', [edge(0.009, 0), edge(0.026, 0.13)], 0.0009, 5));
+  }
   const armrest: Field = (x, y, z) => {
     const u = x - 2.955 - dx, w = Math.abs(z);
     let d = box(u, y - 0.657 - dy + 0.35 * z * z, z, 0.182, 0.046, 0.137, 0.034);
@@ -262,11 +295,44 @@ export function buildInterior(spec: CarSpec, h: number): Part[] {
   // --- Seats ---
   const low = spec.id === 'es90'; // the saloon's roof falls away over the rear bench
   const frontShape: SeatShape = { half: 0.268, bolster: 0.085, heads: [0], seam: 0.158, head: 0.752 };
-  const rearShape: SeatShape = { half: 0.665, bolster: 0.03, heads: [-0.42, 0, 0.42], seam: 0.6, head: low ? 0.675 : 0.752 };
-  const hipF = at(2.95, 0.655, DRIVER), hipR = low ? at(3.8, 0.635, 0) : at(3.88, 0.675, 0);
+  const rearShape: SeatShape = low
+    ? { half: 0.665, bolster: 0.054, heads: [-0.42, 0, 0.42], seam: 0.573, head: 0.68 }
+    : { half: 0.24, bolster: 0.075, heads: [0], seam: 0.148, head: 0.711 };
+  const hipF = at(2.95, 0.655, DRIVER), hipR = low ? at(3.78, 0.635, 0) : at(3.63, 0.639, 0.37);
   for (const p of buildSeat(frontShape, h * 0.95)) { const s = shift(p, hipF); parts.push(s, transform(s, flipZ)); }
-  parts.push(...buildSeat(rearShape, h * 1.25).map((p) => shift(p, hipR)));
+  for (const part of buildSeat(rearShape, h)) {
+    const seated = shift(part, hipR);
+    parts.push(seated);
+    if (!low) parts.push(transform(seated, flipZ));
+  }
   const front = seatField(frontShape), rear = seatField(rearShape);
+  const thirdShape: SeatShape = { half: 0.218, bolster: 0.035, heads: [0], seam: 0.14, head: 0.663 };
+  const hipT = at(4.242, 0.574, 0.23);
+  const third = seatField(thirdShape);
+  if (!low) {
+    // Six-seat EX90: captain's chairs with individual armrests and a narrower third row.
+    for (const part of buildSeat(thirdShape, h * 1.45)) {
+      const seated = shift(part, hipT);
+      parts.push(seated, transform(seated, flipZ));
+    }
+    both((s) => [
+      mount(slab('seat', 0.061, 0.063, 0.022, 0.323, 0, 0.006), at(3.79, 0.851, s * 0.11), 0),
+      mount(slab('rubber', 0.398, 0.183, 0.035, 0.4, 0, 0.008), at(3.748, 0.426, s * 0.37), 0),
+    ]);
+  }
+  // Webbing over the outside shoulders, metal guides and recessed buckle releases.
+  both((s) => {
+    const outside = 0.57, buckle = low ? 0.182 : 0.164;
+    const seatAt = (x: number, y: number, z: number): V3 => [hipR[0] + x, hipR[1] + y, s * z];
+    const belt: V3[] = [seatAt(0.342, 0.626, outside - 0.026), seatAt(0.246, 0.605, outside - 0.026), seatAt(0.11, 0.373, outside), seatAt(0.02, 0.097, outside + 0.018)];
+    const strip = { pos: belt.flatMap(([x, y, z]) => [x, y, z - 0.022, x, y, z + 0.022]), idx: [0, 1, 2, 2, 1, 3, 2, 3, 4, 4, 3, 5, 4, 5, 6, 6, 5, 7] };
+    return [
+      crease('rubber', strip),
+      mount(slab('black', 0.056, 0.019, 0.005), seatAt(0.041, 0.133, outside + 0.016), Math.PI),
+      mount(slab('black', 0.048, 0.056, 0.009, 0.04), seatAt(-0.045, 0.061, buckle), 2.55),
+      mount(slab('release', 0.036, 0.014, 0.004, 0.004), seatAt(-0.052, 0.077, buckle), 2.55),
+    ];
+  });
 
   // --- Doors ---
   const wall = (inset: number): Field => (x, y, z) => -(shell(x, y, z) + inset);
@@ -290,8 +356,19 @@ export function buildInterior(spec: CarSpec, h: number): Part[] {
     both((s) => patch(door, 'decor', roundPolygon([[x0, sill - 0.198], [x1, sill - 0.182], [x1, sill - 0.122], [x0, sill - 0.137]], 0.006), fromCabin(s), { size: 0.018, lift: 0.0045 }));
     both((s) => tube('metal', trace(door, [[x0, sill - 0.201], [x1, sill - 0.185]], fromCabin(s), 0.005), 0.0034, 10));
   }
-  both((s) => patch(door, 'speaker', roundPolygon([[1.93, sill - 0.118], [2.3, sill - 0.112], [2.22, sill - 0.034], [1.86, sill - 0.04]], 0.024), fromCabin(s), { size: 0.02, lift: 0.0015 }));
-  both((s) => ribbon(door, 'gap', roundPolygon([[1.93, sill - 0.118], [2.3, sill - 0.112], [2.22, sill - 0.034], [1.86, sill - 0.04]], 0.024), 0.002, fromCabin(s), { closed: true, lift: 0.0018 }));
+  const grille = roundPolygon([[2.04, sill - 0.118], [2.36, sill - 0.112], [2.28, sill - 0.034], [1.97, sill - 0.04]], 0.024);
+  both((s) => [
+    patch(door, 'speaker', grille, fromCabin(s), { size: 0.014, lift: 0.006 }),
+    ribbon(door, 'metal', grille, 0.003, fromCabin(s), { closed: true, lift: 0.007 }),
+    ribbon(door, 'metal', circle(2.275, sill - 0.074, 0.03, 36), 0.003, fromCabin(s), { closed: true, lift: 0.008 }),
+    tube('ambient', trace(door, [[2.06, sill - 0.137], [2.63, sill - 0.122]], fromCabin(s), 0.006), 0.0016, 6),
+  ]);
+  for (const x of [2.405, 3.315]) {
+    both((s) => [
+      patch(door, 'black', roundPolygon(rect(x, sill - 0.113, x + 0.174, sill - 0.051), 0.022), fromCabin(s), { lift: 0.006 }),
+      ribbon(door, 'metal', spline([[x + 0.01, sill - 0.065], [x + 0.046, sill - 0.086], [x + 0.155, sill - 0.09]], 10), 0.015, fromCabin(s), { lift: 0.014 }),
+    ]);
+  }
   for (const [cx, long] of [[2.42, 0.27], [3.36, 0.22]] as const) {
     both((s) => {
       const z0 = s * 0.8, y0 = sill - 0.305;
@@ -324,24 +401,27 @@ export function buildInterior(spec: CarSpec, h: number): Part[] {
   // Full width up to the rear wheels, then narrow enough to stay between them
   for (const [x0, x1, w] of [[1.5, spec.axles[1] - 0.46, 0.88], [spec.axles[1] - 0.46, spec.axles[1] + 0.55, 0.55]] as const)
     parts.push(level('carpet', floor, [x0, -w], [x1, w], 0.05));
-  for (const [z, w, tall] of [[0.33, 0.042, 0.075], [0.455, 0.024, 0.115], [0.6, 0.036, 0.14]] as const) {
+  both((s) => upright(slab('carpet', 0.69, 0.45, 0.047, 0.008), at(2.345, 0.346, 0.423 * s)));
+  for (const [z, w, tall] of [[0.282, 0.024, 0.115], [0.423, 0.049, 0.068], [0.6, 0.036, 0.14]] as const) {
     const lift = z > 0.5 ? 0.44 : 0.47;
     const pedal: Part[] = [plate('metal', roundPolygon(rect(-w, -tall / 2, w, tall / 2), 0.01), () => 0, 0.008)];
     for (let y = -tall / 2 + 0.014; y < tall / 2 - 0.008; y += 0.0145) pedal.push(plate('rubber', roundPolygon(rect(-w + 0.008, y - 0.0035, w - 0.008, y + 0.0035), 0.003, 3), () => 0.0022, 0.004, 0.0008));
+    parts.push(tube('rubber', [at(1.79, 0.59, z), at(1.954, 0.55, z), at(1.99, lift - 0.01, z)], 0.012, 8));
     parts.push(...pedal.map((p) => mount(p, at(2.0, lift, z), 0.75)));
   }
   const shelf = spec.cabin.belt - 0.03;
-  parts.push(crease('carpet', { pos: [4.2, shelf, -0.72, 4.85, shelf, -0.6, 4.85, shelf, 0.6, 4.2, shelf, 0.72], idx: [0, 2, 1, 0, 3, 2] }));
+  if (low) parts.push(crease('carpet', { pos: [4.2, shelf, -0.72, 4.85, shelf, -0.6, 4.85, shelf, 0.6, 4.2, shelf, 0.72], idx: [0, 2, 1, 0, 3, 2] }));
   const m = at(2.3, 1.365, 0);
   parts.push(blob('black', (x, y, z) => box(x - m[0], y - m[1], z, 0.016, 0.031, 0.115, 0.015), [m[0] - 0.05, m[1] - 0.06, -0.15], [m[0] + 0.05, m[1] + 0.06, 0.15], 0.007));
-  parts.push(mount(slab('mirror', 0.214, 0.05, 0.016, 0.002, 0, 0.0008), [m[0] + 0.0168, m[1], 0], 0));
-  parts.push(tube('black', [[m[0] - 0.01, m[1] + 0.02, 0], [m[0] - 0.07, m[1] + 0.06, 0]], 0.011));
+  parts.push(mount(panel('mirror', 0.209, 0.048, 0.017), m, 0));
+  parts.push(tube('black', [[m[0] - 0.01, m[1] + 0.02, 0], [m[0] - 0.11, m[1] + 0.146, 0]], 0.011));
 
   // --- Daylight ---
   const furniture: Field = (x, y, z) => {
     const w = Math.abs(z);
-    return Math.min(dash(x, y, z), console_(x, y, z), armrest(x, y, z), front(x - hipF[0], y - hipF[1], w - DRIVER), rear(x - hipR[0], y - hipR[1], z),
-      box(x - main[0] + 0.01 + (y - main[1]) * 0.17, y - main[1], z, 0.012, 0.2, 0.134, 0.004), box(x - 2.42 - dx, y - sill + 0.305, w - 0.8, 0.27, 0.03, 0.07, 0.02));
+    return Math.min(dash(x, y, z), console_(x, y, z), armrest(x, y, z), front(x - hipF[0], y - hipF[1], w - DRIVER), rear(x - hipR[0], y - hipR[1], low ? z : w - hipR[2]),
+      low ? 1 : third(x - hipT[0], y - hipT[1], w - hipT[2]),
+      box(x - main[0] + 0.01 + (y - main[1]) * 0.17, y - main[1], z, 0.012, 0.175, 0.115, 0.004), box(x - 2.42 - dx, y - sill + 0.305, w - 0.8, 0.27, 0.03, 0.07, 0.02));
   };
   const room: [V3, V3, number] = [[1.3, 0.25, -1.02], [4.95, 1.85, 1.02], 0.022];
   const inside = voxelise(furniture, ...room), walls = voxelise((x, y, z) => Math.min(y - floor, -shell(x, y, z) - 0.03), ...room);
@@ -355,6 +435,6 @@ export function buildInterior(spec: CarSpec, h: number): Part[] {
     if (p[0] > 3.9 && back(p[2], p[1])) return sky(d);
     return roof(p[0], p[2]) ? 0.6 * sky(d) : 0;
   };
-  const selfLit = new Set(['screen', 'cluster', 'mirror', 'keysLeft', 'keysRight', 'badge']);
+  const selfLit = new Set(['screen', 'cluster', 'mirror', 'keysLeft', 'keysRight', 'badge', 'ambient']);
   return parts.map((p) => (selfLit.has(p.material) ? p : illuminate(p, solid, opening)));
 }

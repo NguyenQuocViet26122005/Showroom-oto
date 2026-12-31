@@ -7,7 +7,7 @@ import type { Configuration } from '@/data/configuration';
 import { findPaint, isCustomPaint } from '@/data/paints';
 import { findUpholstery, upholsteries } from '@/data/upholsteries';
 import { bearingFromYaw, START_YAW } from './bearing';
-import { MotionResolution, stillRatio } from './resolution';
+import { Sharpness } from './resolution';
 import { coast, dragSpeed, mobileFraming } from './motion';
 import { CarModel } from './car-model';
 import { createGrains } from './grains';
@@ -27,7 +27,7 @@ export interface ShowroomEvents {
 }
 
 const START_PITCH = 5;
-const LOOK_YAW = 24, LOOK_PITCH = -16;
+const LOOK_YAW = 6, LOOK_PITCH = -14;
 const DISTANCE = 9.6;
 const PAINT_FROM = -3, PAINT_TO = 3.2;
 const cabinOf = (car: CarId) => `${car}-interior`;
@@ -42,6 +42,11 @@ export class Showroom {
   private readonly turntable = new THREE.Group();
   private readonly dial = createDial();
   private readonly arrows = createTurnArrows();
+  private readonly landscape = new THREE.Mesh(
+    new THREE.SphereGeometry(30, 64, 32),
+    new THREE.MeshBasicMaterial({ side: THREE.BackSide, depthWrite: false, toneMapped: false }),
+  );
+  private loadingLandscape = false;
   private readonly paint = new CarPaint();
   private readonly loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   private readonly grains = createGrains();
@@ -60,9 +65,8 @@ export class Showroom {
   private lastBearing = -1;
   private frame = 0;
   private lastTime = 0;
-  private readonly quality = new MotionResolution();
-  private restoreTimer = 0;
-  private readonly layout = { width: 0, height: 0, full: 1, area: { x: 0, y: 0, width: 0, height: 0 } };
+  private readonly sharpness = new Sharpness();
+  private readonly layout = { width: 0, height: 0, area: { x: 0, y: 0, width: 0, height: 0 } };
   private readonly eye = new THREE.Vector3();
   private readonly ahead = new THREE.Vector3();
   private readonly target = new THREE.Vector3();
@@ -91,6 +95,10 @@ export class Showroom {
     this.scene.environment = createStudioEnvironment(this.renderer);
     this.cabinLight = createCabinEnvironment(this.renderer);
     this.scene.add(this.turntable, this.dial, this.arrows);
+    this.landscape.visible = false;
+    this.landscape.rotation.y = Math.PI * 0.55;
+    this.landscape.renderOrder = 2;
+    this.turntable.add(this.landscape);
     this.paint.begin(findPaint(start.paint));
 
     const { signal } = this.stop;
@@ -239,6 +247,7 @@ export class Showroom {
   setView(view: View) {
     if (view === this.view) return;
     this.view = view;
+    if (view === 'interior') this.loadLandscape();
     this.spin = 0;
     this.reportStatus();
     if (view === 'interior' && this.current && !this.current.cabinReady) void this.fetchCabin(this.current);
@@ -252,6 +261,21 @@ export class Showroom {
       .call(() => this.enter(view))
       .to(this.canvas, { opacity: 1, duration: quick ? 0.1 : 0.32, ease: 'power1.out' })
       .fromTo(this.pose, { push: quick ? 0 : 0.6 }, { push: 0, duration: 0.6, ease: 'power3.out', onUpdate: this.invalidate }, '<');
+  }
+
+  /** CC0 panorama from https://polyhaven.com/a/cloudy_cliffside_road.
+   * Delay the download until the first cabin view. The studio is the fallback. */
+  private loadLandscape() {
+    if (this.loadingLandscape || this.landscape.material.map) return;
+    this.loadingLandscape = true;
+    new THREE.TextureLoader().load('cloudy-cliffside-road.webp', (map) => {
+      this.loadingLandscape = false;
+      if (this.stop.signal.aborted) { map.dispose(); return; }
+      map.colorSpace = THREE.SRGBColorSpace;
+      this.landscape.material.map = map;
+      this.landscape.material.needsUpdate = true;
+      this.invalidate();
+    }, undefined, () => { this.loadingLandscape = false; });
   }
 
   private enter(view: View) {
@@ -348,19 +372,7 @@ export class Showroom {
       this.invalidate();
     }
     this.report();
-    const { width, height, full } = this.layout;
-    const active = this.moving() || gsap.isTweening(this.paint.sweep.uFront);
-    const motionDpr = width < 1000 ? Math.min(1.8, devicePixelRatio) : devicePixelRatio;
-    const ratio = active ? this.quality.sample(elapsed, full, motionDpr) : full;
-    clearTimeout(this.restoreTimer);
-    if (ratio !== full) {
-      // Also restore detail if the pointer stops moving without being released.
-      this.restoreTimer = window.setTimeout(() => {
-        this.quality.reset();
-        this.drawAtRest();
-      }, 160);
-    }
-    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setDrawingBufferSize(width, height, ratio);
+    if (this.moving() && this.sharpness.sample(elapsed)) { this.redraw(); return; }
     this.place();
     this.renderer.render(this.scene, this.camera);
   };
@@ -369,15 +381,16 @@ export class Showroom {
     const { clientWidth: w, clientHeight: h } = this.canvas.parentElement!;
     if (!w || !h) return;
     const outer = this.canvas.getBoundingClientRect(), inner = this.clear.getBoundingClientRect();
-    Object.assign(this.layout, { width: w, height: h, full: stillRatio(w, h, devicePixelRatio) });
+    Object.assign(this.layout, { width: w, height: h });
     Object.assign(this.layout.area, { x: inner.left - outer.left, y: inner.top - outer.top, width: inner.width, height: inner.height });
-    this.drawAtRest();
+    this.redraw();
   }
 
-  private drawAtRest() {
-    const { width, height, full } = this.layout;
+  /** Sets the canvas size again and draws. A plain new frame only needs `invalidate`. */
+  private redraw() {
+    const { width, height } = this.layout;
     if (!width || !height || this.contextLost) return;
-    this.renderer.setDrawingBufferSize(width, height, full);
+    this.renderer.setDrawingBufferSize(width, height, this.sharpness.ratio(width, height, devicePixelRatio));
     // Resizing clears the canvas, so draw in the same task
     this.place();
     this.renderer.render(this.scene, this.camera);
@@ -392,6 +405,7 @@ export class Showroom {
     camera.aspect = W / H;
     camera.setViewOffset(W, H, W / 2 - (area.x + area.width / 2), H / 2 - (area.y + area.height / 2), W, H);
     turntable.rotation.y = degToRad(pose.yaw);
+    this.landscape.visible = this.shown === 'interior' && !frame && !!this.landscape.material.map;
     const mobile = !frame && W < 1000 && this.shown === 'exterior' ? mobileFraming(turntable.rotation.y) : null;
     turntable.position.x = mobile?.offset ?? 0;
     this.dial.rotation.y = turntable.rotation.y;
@@ -402,7 +416,7 @@ export class Showroom {
     this.current?.group.updateWorldMatrix(true, false);
 
     if (this.shown === 'interior' && this.current) {
-      const focal = Math.max(area.width / (2 * Math.tan(degToRad(38))), area.height / (2 * Math.tan(degToRad(31))));
+      const focal = Math.max(area.width / (2 * Math.tan(degToRad(43))), area.height / (2 * Math.tan(degToRad(33))));
       camera.fov = 2 * radToDeg(Math.atan(H / (2 * focal)));
       camera.near = 0.03;
       const [x, y, z] = this.current.car.eye, a = degToRad(pose.lookYaw), b = degToRad(pose.lookPitch);
@@ -424,6 +438,7 @@ export class Showroom {
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     if (this.current) this.paint.sweep.uCarInverse.value.copy(this.current.group.matrixWorld).invert();
+    if (this.landscape.visible) this.current?.reflect(this.renderer, this.scene);
   }
 
   // --- Pictures ------------------------------------------------------------------------------
@@ -457,7 +472,7 @@ export class Showroom {
       this.shown = before.shown;
       this.current?.setInside(before.shown === 'interior');
       this.dial.visible = this.arrows.visible = before.dial;
-      this.drawAtRest();
+      this.redraw();
     }
   }
 
@@ -519,10 +534,12 @@ export class Showroom {
     this.stop.abort();
     this.resizer.disconnect();
     cancelAnimationFrame(this.frame);
-    clearTimeout(this.restoreTimer);
     gsap.killTweensOf([this.pose, this.canvas, this.paint.sweep.uFront]);
     for (const model of this.models.values()) void model.then((m) => m.dispose(), () => {});
     for (const mesh of [this.dial, this.arrows]) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
+    this.landscape.geometry.dispose();
+    this.landscape.material.map?.dispose();
+    this.landscape.material.dispose();
     for (const texture of [...Object.values(this.grains), this.cabinLight, this.scene.environment]) texture?.dispose();
     this.passage?.kill();
     this.travel?.kill();
