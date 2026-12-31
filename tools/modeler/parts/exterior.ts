@@ -86,13 +86,15 @@ export function buildExterior(spec: CarSpec, h: number, draft: boolean): { parts
   parts.push(ribbon(shell, 'gap', spline(spec.hoodLine, 10), GAP, fromFront, { step: 0.008 }));
   for (const flip of [false, true]) {
     const at = (p: V2[]) => (flip ? mirrorX(p) : p);
-    parts.push(patch(shell, 'lens', roundPolygon(at(spec.lamps.housing), 0.018), fromFront, { size: 0.012, lift: 0.0015 }));
+    parts.push(patch(shell, 'lens', roundPolygon(at(spec.lamps.housing), 0.009), fromFront, { size: 0.012, lift: 0.0018 }));
     for (const bar of spec.lamps.hammer) {
-      parts.push(patch(shell, 'chrome', at(grow(bar, 0.002)), fromFront, { size: 0.012, lift: 0.003 }));
-      for (const cell of cells(bar, 0.022, 0.0016)) parts.push(patch(shell, 'drl', at(cell), fromFront, { size: 0.01, lift: 0.005 }));
+      const vertical = bar === spec.lamps.hammer[0];
+      for (const cell of cells(bar, vertical ? 0.019 : 0.053, 0.0025)) parts.push(patch(shell, 'drl', at(cell), fromFront, { size: 0.012, lift: 0.005 }));
     }
+    const washer = spec.id === 'es90' ? 0.657 : 0.757;
+    parts.push(ribbon(shell, 'gap', roundPolygon(at(rect(0.536, washer - 0.045, 0.628, washer + 0.005)), 0.012), 0.003, fromFront, { closed: true, lift: 0.002 }));
     parts.push(patch(shell, 'lens', roundPolygon(at(grow(spec.lamps.drl, 0.008)), 0.01), fromFront, { size: 0.01, lift: 0.0015 }));
-    for (const cell of cells(spec.lamps.drl, 0.046, 0.007)) parts.push(patch(shell, 'mirror', at(cell), fromFront, { size: 0.01, lift: 0.004 }));
+    for (const cell of cells(spec.lamps.drl, spec.id === 'es90' ? 0.019 : 0.03, 0.004)) parts.push(patch(shell, 'drl', at(cell), fromFront, { size: 0.012, lift: 0.004 }));
   }
   parts.push(...ironMark(shell, spec));
   {
@@ -106,12 +108,21 @@ export function buildExterior(spec: CarSpec, h: number, draft: boolean): { parts
 
   // --- Tail ---------------------------------------------------------------------------
   const { tail } = spec;
+  if (spec.id === 'ex90') {
+    parts.push(patch(shell, 'gloss', rect(-0.67, 1.145, 0.67, 1.195), rear, { size: 0.028, lift: 0.002 }));
+    parts.push(patch(shell, 'gloss', roundPolygon([[-0.44, 0.71], [0.44, 0.71], [0.6, 0.494], [-0.6, 0.494]], 0.025), rear, { size: 0.023, lift: 0.002 }));
+    parts.push(ribbon(shell, 'cladding', [[-0.2, 1.326], [0.2, 1.326], [0.33, 1.31]], 0.025, rear, { lift: 0.014 }));
+  } else {
+    parts.push(patch(shell, 'gloss', roundPolygon(tail.panel, 0.016), rear, { size: 0.024, lift: 0.002 }));
+  }
   for (const flip of [false, true]) {
     const at = (p: V2[]) => (flip ? mirrorX(p) : p);
+    const reflectorY = spec.id === 'ex90' ? 0.716 : 0.429;
+    parts.push(ribbon(shell, 'tailLamp', at([[0.576, reflectorY], [0.78, reflectorY + 0.008]]), 0.013, rear, { lift: 0.003 }));
     parts.push(patch(shell, 'lens', roundPolygon(at(tail.housing), 0.016), rear, { size: 0.014, lift: 0.0015 }));
     for (const bar of tail.bars) {
       const tall = Math.max(...bar.map((p) => p[1])) - Math.min(...bar.map((p) => p[1]));
-      for (const cell of tall > 0.1 ? cells(bar, 0.0195, 0.003) : [bar]) parts.push(patch(shell, 'tailLamp', at(cell), rear, { size: 0.012, lift: 0.004 }));
+      for (const cell of tall > 0.1 && spec.id === 'es90' ? cells(bar, 0.0195, 0.003) : [bar]) parts.push(patch(shell, 'tailLamp', at(cell), rear, { size: 0.012, lift: 0.004 }));
     }
     for (let i = 0; i < tail.slats.count; i++) {
       const t = (i + 0.5) / tail.slats.count;
@@ -174,14 +185,14 @@ function ironMark(shell: Field, spec: CarSpec): Part[] {
     patch(shell, 'lens', circle(0, y, r), fromFront, { size: 0.015, lift: 0.004 }),
     ribbon(shell, 'chrome', circle(0, y, r - 0.004, 72), 0.013, fromFront, { closed: true, step: 0.005, lift: 0.0075 }),
     ...bar.map((end) => ribbon(shell, 'chrome', [edge(end), end], 0.0135, fromFront, { step: 0.01, lift: 0.005 })),
-    ...wordmark(shell, fromFront, y, 0.05, 0.0042, 0.0085),
+    ...wordmark(shell, fromFront, y, 0.059, 0.0048, 0.0085),
   ];
 }
 
 /** VOLVO in drawn strokes. Letters read left to right from outside the car. */
 function wordmark(shell: Field, project: Projector, y: number, half: number, stroke = 0.0095, lift = 0.003): Part[] {
   const mirrored = project !== fromFront;
-  const pitch = (half * 2) / 4.35, w = pitch * 0.22, t = w * 0.66;
+  const pitch = (half * 2) / 4.6, w = pitch * (mirrored ? 0.22 : 0.31), t = w * 1.04;
   const letters: Record<string, V2[][]> = {
     V: [[[-w, t], [0, -t], [w, t]]],
     O: [[...circle(0, 0, 1, 28), [1, 0] as V2].map(([a, b]): V2 => [a * w * 0.9, b * t])],
@@ -207,7 +218,7 @@ function mirrors(spec: CarSpec, shell: Field): Part[] {
   const root = cast(shell, [cx - 0.01, cy - b * 1.25, 1.4], [0, 0, -1]) ?? [cx, cy - b, 0.9];
   const glass = patch(housing, 'mirror', roundPolygon(rect(cz - c * 0.78, cy - b * 0.68, cz + c * 0.74, cy + b * 0.7), 0.035), (z, y) => ({ o: [cx + 0.5, y, z], d: [-1, 0, 0] }), { lift: 0.001 });
   return [
-    blob('paint', housing, min, max, 0.009),
+    blob('gloss', housing, min, max, 0.009),
     ribbon(housing, 'lens', [[cz - c * 0.1, cy - b * 0.12], [cz + c * 0.5, cy - b * 0.08], [cz + c * 0.86, cy + b * 0.02]], 0.011, fromFront, { step: 0.006, lift: 0.0015 }),
     glass,
     tube('gloss', [[root[0], root[1], root[2] - 0.03], [cx - 0.005, cy - b * 1.12, cz - c * 0.75], [cx, cy - b * 0.86, cz - c * 0.35]], (t) => 0.02 - 0.004 * t),

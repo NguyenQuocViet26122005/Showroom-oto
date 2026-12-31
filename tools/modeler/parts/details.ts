@@ -1,14 +1,24 @@
 import type { CarSpec } from '../cars/spec.ts';
-import type { Field } from '../lib/field.ts';
+import { cast, type Field } from '../lib/field.ts';
+import { blob, box } from '../lib/solid.ts';
 import type { V2 } from '../lib/math.ts';
 import type { Part } from '../lib/mesh.ts';
 import { fromFront, fromRear, patch, ribbon, trace, tube } from '../lib/project.ts';
-import { circle, spline } from '../lib/shapes2d.ts';
+import { circle, roundPolygon, spline } from '../lib/shapes2d.ts';
 
 /** Small fittings that make the body read as a real car up close: wipers, washer jets, parking sensors, camera. */
 export function buildDetails(spec: CarSpec, shell: Field): Part[] {
   const parts: Part[] = [];
   const y0 = Math.min(...spec.glass.screen.map((p) => p[1]));
+
+  // Low sensor pod centred over the windscreen on the LiDAR-equipped cars.
+  const roof = cast(shell, [2.37, 2.2, 0], [0, -1, 0]);
+  if (roof) {
+    const y0 = roof[1];
+    const pod: Field = (x, y, z) => box(x - 2.37, y - y0 + 0.007, z, 0.124, 0.055, 0.151, 0.035);
+    parts.push(blob('gloss', pod, [2.23, y0 - 0.08, -0.17], [2.51, y0 + 0.07, 0.17], 0.012));
+    parts.push(patch(pod, 'lens', roundPolygon([[-0.12, y0 - 0.012], [0.12, y0 - 0.012], [0.107, y0 + 0.035], [-0.107, y0 + 0.035]], 0.01), fromFront, { lift: 0.002 }));
+  }
 
   // Wipers rest along the bottom of the windscreen, one overlapping the other
   for (const [from, to, rise] of [[0.6, -0.06, 0.03], [-0.12, -0.62, 0.022]] as const) {

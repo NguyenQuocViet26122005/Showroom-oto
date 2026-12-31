@@ -108,7 +108,7 @@ export function createExteriorMaterials(paint: CarPaint, plate: THREE.Texture): 
     liner: occluded(standard({ color: 0x050505, roughness: 1, envMapIntensity: 0.12 })),
     lining: standard({ color: 0x1b1b1c, roughness: 0.95, envMapIntensity: 0.35 }),
     headliner: standard({ color: 0x8b857d, roughness: 0.95, envMapIntensity: 0.35 }),
-    chrome: standard({ color: 0xe6e8e9, roughness: 0.19, metalness: 0.88 }),
+    chrome: standard({ color: 0xe6e8e9, roughness: 0.22, metalness: 0.73 }),
     mirror: standard({ color: 0x9fa6aa, roughness: 0.03, metalness: 1 }),
     drl: new THREE.MeshBasicMaterial({ color: 0xf6f9ff, toneMapped: false }),
     tailLamp: standard({ color: 0xb00911, emissive: 0xd60612, roughness: 0.18 }),

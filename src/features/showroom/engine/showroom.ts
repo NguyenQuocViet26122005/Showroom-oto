@@ -8,6 +8,7 @@ import { findPaint, isCustomPaint } from '@/data/paints';
 import { findUpholstery, upholsteries } from '@/data/upholsteries';
 import { bearingFromYaw, START_YAW } from './bearing';
 import { MotionResolution, stillRatio } from './resolution';
+import { coast, dragSpeed, mobileFraming } from './motion';
 import { CarModel } from './car-model';
 import { createGrains } from './grains';
 import { CarPaint } from './materials';
@@ -28,8 +29,6 @@ export interface ShowroomEvents {
 const START_PITCH = 5;
 const LOOK_YAW = 24, LOOK_PITCH = -16;
 const DISTANCE = 9.6;
-/** Degrees per millisecond a flick may leave the car with. */
-const MAX_SPIN = 0.35;
 const PAINT_FROM = -3, PAINT_TO = 3.2;
 const cabinOf = (car: CarId) => `${car}-interior`;
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -91,8 +90,7 @@ export class Showroom {
     this.renderer.toneMappingExposure = 1.1;
     this.scene.environment = createStudioEnvironment(this.renderer);
     this.cabinLight = createCabinEnvironment(this.renderer);
-    this.turntable.add(this.dial);
-    this.scene.add(this.turntable, this.arrows);
+    this.scene.add(this.turntable, this.dial, this.arrows);
     this.paint.begin(findPaint(start.paint));
 
     const { signal } = this.stop;
@@ -304,7 +302,7 @@ export class Showroom {
       const dx = e.clientX - x, dy = e.clientY - y, dt = Math.max(1, e.timeStamp - t);
       ({ clientX: x, clientY: y, timeStamp: t } = e);
       const p = this.pose, inside = this.shown === 'interior';
-      const perPixel = inside ? 0.14 : 200 / Math.max(320, this.layout.area.width);
+      const perPixel = inside ? 0.14 : (free ? 200 : 175) / Math.max(320, this.layout.area.width);
       if (inside) {
         p.lookYaw += dx * perPixel;
         if (free) p.lookPitch = clamp(p.lookPitch + dy * perPixel, -48, 34);
@@ -312,14 +310,14 @@ export class Showroom {
         p.yaw += dx * perPixel;
         if (free) p.pitch = clamp(p.pitch + dy * 0.1, 1.5, 32);
       }
-      this.spin = clamp(this.spin * 0.6 + ((dx * perPixel) / dt) * 0.4, -MAX_SPIN, MAX_SPIN);
+      this.spin = dragSpeed(this.spin, dx * perPixel, dt);
       this.invalidate();
     }, { signal });
     const end = (e: PointerEvent) => {
       if (e.pointerId !== down.pointerId) return;
       release.abort();
       this.dragging = false;
-      if (still() || e.timeStamp - t > 60) this.spin = 0;
+      if (e.type === 'pointercancel' || still() || e.timeStamp - t > 60) this.spin = 0;
       this.invalidate();
     };
     for (const type of ['pointerup', 'pointercancel'] as const) this.canvas.addEventListener(type, end, { signal });
@@ -344,14 +342,16 @@ export class Showroom {
     const dt = Math.min(50, elapsed || 16);
     this.lastTime = now;
     if (!this.dragging && Math.abs(this.spin) > 0.002) {
-      this.pose[this.shown === 'interior' ? 'lookYaw' : 'yaw'] += this.spin * dt;
-      this.spin *= Math.exp(-dt / 320);
+      const step = coast(this.spin, dt);
+      this.pose[this.shown === 'interior' ? 'lookYaw' : 'yaw'] += step.degrees;
+      this.spin = step.speed;
       this.invalidate();
     }
     this.report();
     const { width, height, full } = this.layout;
     const active = this.moving() || gsap.isTweening(this.paint.sweep.uFront);
-    const ratio = active ? this.quality.sample(elapsed, full, devicePixelRatio) : full;
+    const motionDpr = width < 1000 ? Math.min(1.8, devicePixelRatio) : devicePixelRatio;
+    const ratio = active ? this.quality.sample(elapsed, full, motionDpr) : full;
     clearTimeout(this.restoreTimer);
     if (ratio !== full) {
       // Also restore detail if the pointer stops moving without being released.
@@ -392,6 +392,13 @@ export class Showroom {
     camera.aspect = W / H;
     camera.setViewOffset(W, H, W / 2 - (area.x + area.width / 2), H / 2 - (area.y + area.height / 2), W, H);
     turntable.rotation.y = degToRad(pose.yaw);
+    const mobile = !frame && W < 1000 && this.shown === 'exterior' ? mobileFraming(turntable.rotation.y) : null;
+    turntable.position.x = mobile?.offset ?? 0;
+    this.dial.rotation.y = turntable.rotation.y;
+    // Keep the floor markings centred and at a stable screen size while rotating.
+    const floorScale = (mobile?.span ?? 5.94) / 5.94;
+    this.dial.scale.setScalar(floorScale);
+    this.arrows.scale.setScalar(floorScale);
     this.current?.group.updateWorldMatrix(true, false);
 
     if (this.shown === 'interior' && this.current) {
@@ -407,7 +414,7 @@ export class Showroom {
       camera.position.copy(this.current.group.localToWorld(eye)); // changes `eye` in place
       camera.lookAt(this.current.group.localToWorld(target));
     } else {
-      const scale = Math.min(area.width / 5.94, area.height / 2.65) * pose.zoom; // pixels per metre
+      const scale = Math.min(area.width / (mobile?.span ?? 5.94), area.height / (mobile ? 2.48 : 2.65)) * pose.zoom;
       camera.fov = 2 * radToDeg(Math.atan(H / (2 * scale * DISTANCE)));
       camera.near = 0.5;
       const b = degToRad(pose.pitch), far = DISTANCE * (1 - 0.22 * pose.push);
