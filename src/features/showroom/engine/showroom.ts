@@ -2,6 +2,7 @@ import { gsap } from 'gsap';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { cabinPictures } from '@/data/cabins';
 import { carIds, cars, type CarId } from '@/data/cars';
 import type { Configuration } from '@/data/configuration';
 import { findPaint, isCustomPaint } from '@/data/paints';
@@ -92,7 +93,8 @@ export class Showroom {
   private zooming: { goal: number; speed: number; pull: number; x: number; y: number } | null = null;
   private lastWheel = 0;
   private readonly ray = new THREE.Raycaster();
-  private readonly photographed = new Set<CarId>();
+  /** The cars that need no pictures of their cabin (any more). */
+  private readonly photographed = new Set(Object.keys(cabinPictures) as CarId[]);
   private travel: gsap.core.Tween | null = null;
   private passage: gsap.core.Timeline | null = null;
   /** The view on screen; `view` is the one asked for, until the picture has dipped. */
@@ -658,12 +660,12 @@ export class Showroom {
     }
   }
 
-  /** One cover at a time, and only while nothing moves. */
+  /** Only for a cabin that has changed since its pictures were saved. One finish at a time, while nothing moves. */
   private async photographCabin(model: CarModel) {
     const { id } = model.car;
     if (this.photographed.has(id)) return;
     this.photographed.add(id);
-    const pictures: Record<string, string> = {};
+    const pictures: Record<string, string> = {}, form = new FormData();
     for (const upholstery of upholsteries) {
       await new Promise((next) => setTimeout(next, 60));
       await this.until(() => !this.moving());
@@ -671,15 +673,18 @@ export class Showroom {
       const shot = this.aside({ lookYaw: LOOK_YAW, lookPitch: LOOK_PITCH - 2, lookZoom: 1 }, 'interior', () => {
         model.setUpholstery(upholstery);
         try {
-          return this.picture(400, 264);
+          return this.picture(600, 396);
         } finally {
           model.setUpholstery(findUpholstery(this.wanted.upholstery));
         }
       });
-      const file = await new Promise<Blob | null>((done) => shot.toBlob(done, 'image/jpeg', 0.9));
-      if (file) pictures[upholstery.id] = URL.createObjectURL(file);
+      const file = await new Promise<Blob | null>((done) => shot.toBlob(done, 'image/webp', 0.86));
+      if (!file) continue;
+      pictures[upholstery.id] = URL.createObjectURL(file);
+      form.append(upholstery.id, file);
     }
     this.events.onThumbnails(id, pictures);
+    if (import.meta.env.DEV) void fetch(`/save-cabin/${id}`, { method: 'POST', body: form });
   }
 
   /** A picture of the configured car for saving and sharing. */

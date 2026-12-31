@@ -12,8 +12,7 @@
   -webkit-tap-highlight-color: transparent;
 }
 .option:active { transform: scale(0.97); }
-.option img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: reveal 400ms both; }
-@keyframes reveal { from { opacity: 0; } }
+.option img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .name {
   position: absolute;
   inset: auto 0 0;

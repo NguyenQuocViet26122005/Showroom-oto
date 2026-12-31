@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { cabinPictures } from '@/data/cabins';
 import type { CarId } from '@/data/cars';
 import { defaultConfiguration, fromHash, readSaved, type Configuration } from '@/data/configuration';
 import type { View } from '@/features/showroom/engine/showroom';
@@ -36,7 +37,7 @@ export const useShowroom = create<ShowroomState>()((set, get) => ({
   status: { kind: 'loading', ratio: 0 },
   bearing: bearingFromYaw(START_YAW),
   zoom: 1,
-  thumbnails: {},
+  thumbnails: cabinPictures,
   dialog: null,
   choose: (part) => set({ configuration: { ...get().configuration, ...part } }),
   setView: (view) => set({ view }),

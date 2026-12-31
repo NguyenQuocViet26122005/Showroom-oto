@@ -41,7 +41,7 @@ src/
   shared/                 Nút, hộp thoại, icon, bản dịch Anh / Việt
   styles/                 Token thiết kế (màu, chữ, khoảng cách) và CSS nền
 public/models/            Bốn file GLB do công cụ bên dưới dựng ra
-tools/vite/               Bước nén và đặt tên file xe khi đóng gói
+tools/vite/               Bước nén và đặt tên file xe khi đóng gói, lưu ảnh nội thất
 tools/modeler/            Công cụ dựng xe, không nằm trong bản web
   cars/                   Số đo từng xe
   parts/                  Thân, chi tiết ngoài, mâm, khoang lái
@@ -53,7 +53,7 @@ Quy tắc chung: `features` dùng `data` và `shared`, không làm ngược lạ
 ## Sửa những thứ hay cần sửa
 
 - **Thêm màu sơn:** thêm một dòng vào `src/data/paints.ts`.
-- **Đổi tông nội thất:** sửa `tones` trong `src/data/upholsteries.ts`.
+- **Đổi tông nội thất:** sửa `tones` trong `src/data/upholsteries.ts`. Ba ảnh nhỏ để chọn nội thất là ảnh chụp sẵn trong `src/data/cabins/`. Đổi tông hay đổi khoang lái xong, chạy lại `npm run dev` rồi mở từng xe một lần để trang tự chụp và lưu ảnh mới. Nếu quên, web vẫn hiện đúng nhưng ảnh ra chậm hơn vài giây.
 - **Đổi chữ, bản dịch:** `src/shared/i18n.ts`.
 - **Đổi màu giao diện, cỡ chữ:** `src/styles/tokens.css`.
 - **Đổi dáng xe:** sửa số trong `tools/modeler/cars/`, rồi chạy `npm run models -- es90 --draft` để xem nhanh, bỏ `--draft` khi đã ưng.
