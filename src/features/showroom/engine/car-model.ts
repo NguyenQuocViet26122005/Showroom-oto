@@ -13,8 +13,9 @@ interface Shared { loader: GLTFLoader; paint: CarPaint; grains: Grains; cabinLig
 
 // Large silhouettes remain visible through tinted windows. Small fittings need
 // their detailed materials only when the camera is in the cabin.
-const throughGlass = new Set(['seat', 'seatPerf', 'dashTop', 'wheel', 'black', 'mirror', 'carpet']);
-const outsideOnly = new Set(['liner', 'grille', 'plate', 'tailLamp', 'drl', 'chrome', 'cladding']);
+const throughGlass = new Set(['seat', 'seatTop', 'seatPerf', 'dashTop', 'dashLower', 'door', 'decor', 'screen', 'wheel', 'black', 'mirror', 'carpet']);
+const outsideOnly = new Set(['liner', 'grille', 'plate', 'tailLamp', 'lampClear', 'lampAmber', 'drl', 'chrome', 'cladding', 'roofGlass']);
+const insideOnly = new Set(['sunroof']);
 
 function dress(root: THREE.Object3D, materials: Record<string, THREE.Material>, hide: (name: string) => boolean) {
   const details: THREE.Mesh[] = [];
@@ -32,12 +33,15 @@ function dress(root: THREE.Object3D, materials: Record<string, THREE.Material>, 
 /** One car on the turntable: body, wheels that roll, cabin and contact shadow. */
 export class CarModel {
   readonly group = new THREE.Group();
+  /** A rough outline of the car for the pointer to land on. */
+  readonly solids: THREE.Mesh[] = [];
   private readonly wheels: ReturnType<typeof mountWheels>;
   private readonly shadow: THREE.Mesh;
   private readonly outsideDetails: THREE.Mesh[];
+  private readonly insideDetails: THREE.Mesh[] = [];
   private cabinDetails: THREE.Mesh[] = [];
   private inside = false;
-  private rearView?: THREE.WebGLRenderTarget;
+  private readonly rearView = new THREE.WebGLRenderTarget(512, 120);
   private mirrorDirty = true;
   private trim = '';
   private cabin: Promise<void> | null = null;
@@ -50,6 +54,8 @@ export class CarModel {
     private readonly exterior: Record<string, THREE.Material>,
     private readonly interior: Record<string, THREE.Material>,
   ) {
+    body.traverse((o) => { if (o instanceof THREE.Mesh && (o.material as THREE.Material).name === 'hull') { o.visible = false; this.solids.push(o); } });
+    body.traverse((o) => { if (o instanceof THREE.Mesh && insideOnly.has((o.material as THREE.Material).name)) this.insideDetails.push(o); });
     this.outsideDetails = dress(body, exterior, (name) => outsideOnly.has(name));
     this.shadow = createGroundShadow(car);
     this.group.add(body, this.shadow);
@@ -59,12 +65,11 @@ export class CarModel {
 
   static async load(car: Car, shared: Shared, onProgress: (ratio: number) => void): Promise<CarModel> {
     const gltf = await shared.loader.parseAsync(await fetchModel(car.id, onProgress), '');
-    const exterior = createExteriorMaterials(shared.paint, createPlate(car));
     const interior = createInteriorMaterials(
       { main: createCentreScreen(car), cluster: createClusterScreen(), badge: createBossBadge(), ...createWheelKeys() },
       shared.grains, shared.cabinLight, shared.paint.sweep.uCarInverse,
     );
-    exterior.lining = interior.lining!;
+    const exterior = createExteriorMaterials(shared.paint, createPlate(car), interior);
     return new CarModel(car, gltf.scene, shared, exterior, interior);
   }
 
@@ -86,14 +91,42 @@ export class CarModel {
     if (this.trim === upholstery.id) return;
     this.trim = upholstery.id;
     this.mirrorDirty = true;
-    tintInterior(this.interior, upholstery);
+    tintInterior(this.interior, upholstery, this.car.lining, this.shared.grains);
+  }
+
+  /** Gets the view from inside ready without holding up the picture. */
+  async warm(renderer: THREE.WebGLRenderer, camera: THREE.Camera, scene: THREE.Scene, pause: () => Promise<unknown>) {
+    const { inside } = this;
+    this.setInside(true); // the glass turns its other face, which is a program of its own
+    const screen = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(this.rearView);
+    const mirror = renderer.compileAsync(scene, camera);
+    renderer.setRenderTarget(null);
+    this.setInside(inside);
+    await Promise.all([screen, mirror]);
+    // Then the shapes and textures go to the graphics card, one part per frame
+    const LAYER = 1, probe = new THREE.PerspectiveCamera();
+    probe.layers.set(LAYER);
+    const meshes: THREE.Mesh[] = [];
+    this.group.traverse((o) => { if (o instanceof THREE.Mesh) meshes.push(o); });
+    for (const mesh of meshes) {
+      await pause();
+      const { visible, frustumCulled } = mesh;
+      Object.assign(mesh, { visible: true, frustumCulled: false });
+      mesh.layers.enable(LAYER);
+      renderer.setRenderTarget(this.rearView);
+      renderer.render(scene, probe);
+      renderer.setRenderTarget(null);
+      mesh.layers.disable(LAYER);
+      Object.assign(mesh, { visible, frustumCulled });
+    }
   }
 
   /** The mirror sees a fixed rearward view. Refresh only after a cabin change. */
   reflect(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
     if (!this.inside || !this.cabinReady || !this.mirrorDirty) return;
     const mirror = this.interior.mirror as THREE.MeshBasicMaterial;
-    const buffer = this.rearView ??= new THREE.WebGLRenderTarget(512, 120);
+    const buffer = this.rearView;
     const camera = new THREE.PerspectiveCamera(14, buffer.width / buffer.height, 0.06, 60);
     const y = this.car.eye[1] + 0.14;
     camera.position.copy(this.group.localToWorld(new THREE.Vector3(-0.17, y, 0)));
@@ -121,10 +154,14 @@ export class CarModel {
     this.inside = inside;
     for (const detail of this.cabinDetails) detail.visible = inside;
     for (const detail of this.outsideDetails) detail.visible = !inside;
+    for (const detail of this.insideDetails) detail.visible = inside;
     this.wheels.show(!inside);
     const glass = this.exterior.glass as THREE.MeshPhysicalMaterial;
     glass.side = inside ? THREE.BackSide : THREE.FrontSide;
-    glass.opacity = inside ? 0.1 : 0.59;
+    glass.opacity = inside ? 0.05 : 0.59;
+    const dark = this.exterior.glassDark as THREE.MeshPhysicalMaterial;
+    dark.side = glass.side;
+    dark.opacity = inside ? 0.34 : 0.88;
     this.shadow.visible = !inside;
   }
 
@@ -135,7 +172,7 @@ export class CarModel {
   }
 
   dispose() {
-    this.rearView?.dispose();
+    this.rearView.dispose();
     const materials = new Set([...Object.values(this.exterior), ...Object.values(this.interior)]);
     this.group.traverse((o) => { if (o instanceof THREE.Mesh) o.geometry.dispose(); });
     for (const m of materials) {

@@ -79,7 +79,7 @@ export const createStudioEnvironment = (renderer: THREE.WebGLRenderer) =>
 /** Daylight as the cabin sees it: bright through every window, brightest through the windscreen. */
 export const createCabinEnvironment = (renderer: THREE.WebGLRenderer) =>
   bakeTent(renderer, {
-    floor: [0.42, 0.41, 0.4], wall: [1.15, 1.13, 1.12], ceiling: [1.25, 1.24, 1.24], blur: 0.03,
+    floor: [0.3, 0.29, 0.285], wall: [0.86, 0.855, 0.85], ceiling: [1.3, 1.3, 1.3], blur: 0.03,
     panels: [
       { size: [9, 3.6], at: [-9, 5, 0], level: 5 },
       { size: [8, 2.2], at: [1, 4, 9], level: 3.4 },

@@ -14,6 +14,8 @@ interface ShowroomState {
   status: Status;
   /** Degrees around the car, or around the cabin. */
   bearing: number;
+  /** 1 is the whole car, or the plain view from the seat. */
+  zoom: number;
   thumbnails: Partial<Record<CarId, Record<string, string>>>;
   dialog: 'save' | 'drive' | null;
   choose: (part: Partial<Configuration>) => void;
@@ -33,6 +35,7 @@ export const useShowroom = create<ShowroomState>()((set, get) => ({
   language: initialLanguage(),
   status: { kind: 'loading', ratio: 0 },
   bearing: bearingFromYaw(START_YAW),
+  zoom: 1,
   thumbnails: {},
   dialog: null,
   choose: (part) => set({ configuration: { ...get().configuration, ...part } }),

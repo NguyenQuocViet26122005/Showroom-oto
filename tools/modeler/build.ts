@@ -12,8 +12,9 @@ import { es90 } from './cars/es90.ts';
 import { ex90 } from './cars/ex90.ts';
 import type { CarSpec } from './cars/spec.ts';
 import { writeGlb, type Node } from './lib/gltf.ts';
+import { polygonise } from './lib/field.ts';
 import type { V3 } from './lib/math.ts';
-import { merge, type Part } from './lib/mesh.ts';
+import { finish, merge, type Part } from './lib/mesh.ts';
 import { buildExterior } from './parts/exterior.ts';
 import { buildInterior } from './parts/interior.ts';
 import { buildWheel } from './parts/wheel.ts';
@@ -44,12 +45,19 @@ function centred(car: CarSpec) {
 }
 
 function exterior(car: CarSpec): Node[] {
-  const { parts } = buildExterior(car, draft ? 0.026 : 0.0155, draft);
+  const { parts, shell } = buildExterior(car, draft ? 0.026 : 0.0155, draft);
   const track = car.wheel.face - 0.1225;
   const at = car.axles.flatMap((x): V3[] => [1, -1].map((side) => [x - car.length / 2, car.wheel.radius, side * track]));
+  // A rough hull that is never drawn: it tells a pointer which part of the car it is over
+  const touch = (x: number, y: number, z: number) => {
+    const wheels = car.axles.map((a) => Math.max(Math.hypot(x - a, y - car.wheel.radius) - car.wheel.radius, Math.abs(Math.abs(z) - track) - 0.12));
+    return Math.min(shell(x, y, z), ...wheels);
+  };
+  const hull = finish('hull', polygonise(touch, [-0.1, -0.05, -1.1], [car.length + 0.1, 1.9, 1.1], 0.045), touch);
   return [
+    { name: 'hull', parts: [centred(car)(hull)] },
     { name: 'exterior', parts: merge(parts).map(centred(car)) },
-    { name: 'wheel', parts: merge(buildWheel(car.wheel.style, car.wheel.radius)), at, turn: at.map((p) => (p[2] > 0 ? 0 : Math.PI)) },
+    { name: 'wheel', parts: merge(buildWheel(car.wheel)), at, turn: at.map((p) => (p[2] > 0 ? 0 : Math.PI)) },
   ];
 }
 

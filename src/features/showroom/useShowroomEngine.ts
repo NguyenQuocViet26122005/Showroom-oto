@@ -18,6 +18,7 @@ export function useShowroomEngine(engine: RefObject<Showroom | null>, host: RefO
     try {
       showroom = new Showroom(canvas, clear.current!, getState().configuration, {
         onTurn: (bearing) => setState({ bearing }),
+        onZoom: (zoom) => setState({ zoom }),
         onProgress: (ratio) => setState({ status: { kind: 'loading', ratio } }),
         onReady: () => setState({ status: { kind: 'ready' } }),
         onThumbnails: (car, pictures) => setState((s) => ({ thumbnails: { ...s.thumbnails, [car]: pictures } })),

@@ -11,13 +11,12 @@ export interface Node { name: string; parts: Part[]; at?: V3[]; turn?: number[] 
 const NORMAL = 0.02, LIGHT = 0.08;
 
 /** Drops triangles nobody would miss, judged by shape, shading and baked light. Open edges stay put so neighbours still meet. */
-function simplify(part: Part, error: number): Part {
+function simplify(part: Part, error: number, normal: number, light: number): Part {
   if (part.uv || part.idx.length < 900) return part;
-  const normal = part.material === 'paint' ? 0.18 : NORMAL;
   const look = new Float32Array((part.pos.length / 3) * 4);
   for (let i = 0; i < look.length / 4; i++) look.set([part.nor[i * 3]!, part.nor[i * 3 + 1]!, part.nor[i * 3 + 2]!, part.ao?.[i] ?? 1], i * 4);
   const [idx] = MeshoptSimplifier.simplifyWithAttributes(
-    part.idx, part.pos, 3, look, 4, [normal, normal, normal, LIGHT], null, 3, error, ['LockBorder', 'ErrorAbsolute'],
+    part.idx, part.pos, 3, look, 4, [normal, normal, normal, light], null, 3, error, ['LockBorder', 'ErrorAbsolute'],
   );
   return { ...part, idx: new Uint32Array(idx) };
 }
@@ -49,11 +48,13 @@ export async function writeGlb(path: string, nodes: Node[], error = 0.00025) {
     const mesh = doc.createMesh(node.name);
     for (const raw of node.parts) {
       // Keep reflective panels precise. Dark cavities tolerate a coarser surface.
-      const tolerance = node.name !== 'exterior' ? error
+      const cabin = node.name === 'interior';
+      const hull = node.name === 'hull', seat = raw.material.startsWith('seat');
+      const tolerance = hull ? 0.006 : cabin ? (seat ? 0.00036 : 0.00045) : node.name !== 'exterior' ? error
         : raw.material === 'liner' || raw.material === 'lining' ? 0.0025
         : raw.material === 'cladding' ? 0.00044
-        : raw.material === 'paint' ? 0.00032 : error;
-      const part = compact(simplify(raw, tolerance));
+        : raw.material === 'paint' ? 0.00032 : raw.material === 'gloss' ? 0.0004 : error;
+      const part = compact(simplify(raw, tolerance, hull ? 0 : raw.material === 'paint' ? 0.32 : cabin && !seat ? NORMAL / 2 : NORMAL, cabin ? LIGHT / (seat ? 1 : 3) : LIGHT));
       if (!part.idx.length) continue;
       count += (part.idx.length / 3) * (node.at?.length ?? 1);
       let material = materials.get(part.material);

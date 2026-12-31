@@ -1,7 +1,6 @@
-import { useEffect, useRef, type CSSProperties } from 'react';
+import { useEffect, useRef } from 'react';
 import { cars } from '@/data/cars';
 import { fromHash, toHash } from '@/data/configuration';
-import { findPaint } from '@/data/paints';
 import { ConfiguratorPanel } from '@/features/configurator/ConfiguratorPanel';
 import { SaveDialog } from '@/features/configurator/SaveDialog';
 import type { Showroom } from '@/features/showroom/engine/showroom';
@@ -17,6 +16,7 @@ export function App() {
   const configuration = useShowroom((s) => s.configuration);
   const language = useShowroom((s) => s.language);
   const view = useShowroom((s) => s.view);
+  const enlarged = useShowroom((s) => s.zoom > 1);
   const dialog = useShowroom((s) => s.dialog);
   const open = useShowroom((s) => s.open);
   const engine = useRef<Showroom | null>(null);
@@ -42,7 +42,7 @@ export function App() {
   }, [language, title]);
 
   return (
-    <div className={styles.showroom} data-view={view} style={{ '--tint': findPaint(configuration.paint).color } as CSSProperties}>
+    <div className={styles.showroom} data-view={view} data-enlarged={enlarged}>
       <div className={styles.stage}><Stage engine={engine} /></div>
       <div className={styles.top}>
         <Header />

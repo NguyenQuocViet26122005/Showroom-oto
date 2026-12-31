@@ -19,3 +19,11 @@ export function coast(speed: number, ms: number) {
   const next = speed * Math.exp(-ms / 275);
   return { degrees: (speed - next) * 275, speed: next };
 }
+
+/** One step of a pull towards a goal that never overshoots. Exact for any frame time, and it keeps
+ * its speed when the goal moves, so quick presses and wheel notches run together into one motion.
+ * `offset` is the way still to go; `speed` is per second. */
+export function glide(offset: number, speed: number, ms: number, pull: number) {
+  const t = ms / 1000, c = speed + pull * offset, fade = Math.exp(-pull * t);
+  return { offset: (offset + c * t) * fade, speed: (speed - pull * c * t) * fade };
+}

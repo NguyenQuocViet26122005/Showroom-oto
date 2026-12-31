@@ -6,6 +6,7 @@ import type { Showroom } from './engine/showroom';
 import styles from './Stage.module.css';
 import { TurnControl } from './TurnControl';
 import { useShowroomEngine } from './useShowroomEngine';
+import { ZoomControl } from './ZoomControl';
 
 export function Stage({ engine }: { engine: RefObject<Showroom | null> }) {
   const host = useRef<HTMLDivElement>(null);
@@ -18,7 +19,10 @@ export function Stage({ engine }: { engine: RefObject<Showroom | null> }) {
       <div className={styles.clear}>
         <div ref={clear} className={styles.space} />
         <StageStatus onRetry={() => engine.current ? engine.current.retry() : location.reload()} />
-        <TurnControl onTurn={(degrees) => engine.current?.turnBy(degrees)} />
+        <div className={styles.controls}>
+          <TurnControl onTurn={(degrees) => engine.current?.turnBy(degrees)} />
+          <ZoomControl onZoom={(factor) => engine.current?.zoomBy(factor)} onReset={() => engine.current?.resetZoom()} />
+        </div>
       </div>
     </>
   );

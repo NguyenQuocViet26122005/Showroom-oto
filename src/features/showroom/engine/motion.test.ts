@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { coast, dragSpeed, mobileFraming } from './motion';
+import { coast, dragSpeed, glide, mobileFraming } from './motion';
 
 it('keeps the broadside in frame and centres opposite views symmetrically', () => {
   expect(mobileFraming(0).span).toBeGreaterThan(5.28);
@@ -29,4 +29,25 @@ it('gives the same fling distance at 60 and 120 Hz in either direction', () => {
   expect(swipe(60, 1)).toBeCloseTo(swipe(120, 1), 8);
   expect(swipe(60, 1)).toBeCloseTo(-swipe(120, -1), 8);
   expect(dragSpeed(0, 1000, 10)).toBeLessThanOrEqual(0.35);
+});
+
+it('glides to its goal the same way at 60 and 120 Hz, without a jolt when the goal moves', () => {
+  const run = (hz: number) => {
+    let offset = 1, speed = 0, swiftest = 0;
+    const path: number[] = [];
+    for (let i = 0; i < hz; i++) {
+      if (i === hz / 10) offset += 1; // another notch of the wheel
+      const before = speed;
+      ({ offset, speed } = glide(offset, speed, 1000 / hz, 15));
+      swiftest = Math.max(swiftest, Math.abs(speed - before) * hz);
+      path.push(offset);
+    }
+    return { path, swiftest };
+  };
+  const slow = run(60), fast = run(120);
+  slow.path.forEach((at, i) => expect(at).toBeCloseTo(fast.path[i * 2 + 1]!, 9));
+  expect(Math.min(...slow.path)).toBeGreaterThanOrEqual(0);
+  expect(slow.path.at(-1)).toBeLessThan(0.001);
+  // Speed builds up over several frames instead of starting at full tilt
+  expect(slow.swiftest).toBeLessThan(15 * 15 * 2);
 });

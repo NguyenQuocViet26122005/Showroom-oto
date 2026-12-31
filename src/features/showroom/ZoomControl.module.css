@@ -1,0 +1,36 @@
+.pill {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 6px 20px -10px rgb(60 30 36 / 0.45);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.pill button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--accent);
+  touch-action: manipulation; /* quick presses are steps, not a double tap on the page */
+  transition: transform var(--fast) var(--ease-out), background-color var(--fast);
+}
+.pill button:active { transform: scale(0.94); }
+@media (hover: hover) { .pill button:hover { background: var(--card-sunk); } }
+.pill .reset { width: 46px; font: inherit; font-variant-numeric: tabular-nums; color: var(--ink); }
+
+/* Stacked: beside the view tabs, clear of the car */
+@media (max-width: 999px) {
+  .pill { position: absolute; top: -46px; right: var(--s4); }
+  .pill .reset[data-changed='false'] { display: none; }
+}
+@media (max-width: 359px) { .pill .reset { display: none; } }
+@media (max-width: 999px) and (max-height: 480px) and (orientation: landscape) { .pill { top: var(--s1); } }

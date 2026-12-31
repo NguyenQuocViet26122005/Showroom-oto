@@ -15,7 +15,7 @@ const texture = new THREE.Texture();
 const paint = new CarPaint();
 const anyTexture = <T extends object>() => new Proxy({} as T, { get: () => texture });
 const interior = createInteriorMaterials(anyTexture<Parameters<typeof createInteriorMaterials>[0]>(), anyTexture<Grains>(), texture, paint.sweep.uCarInverse);
-const exterior = { ...createExteriorMaterials(paint, texture), lining: interior.lining! };
+const exterior = createExteriorMaterials(paint, texture, interior);
 
 // One unknown name stops the whole model from loading
 it.each([['es90', exterior], ['ex90', exterior], ['es90-interior', interior], ['ex90-interior', interior]])('dresses every part of %s', (file, known) => {

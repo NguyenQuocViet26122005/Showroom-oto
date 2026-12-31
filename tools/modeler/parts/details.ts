@@ -1,31 +1,29 @@
 import type { CarSpec } from '../cars/spec.ts';
 import { cast, type Field } from '../lib/field.ts';
-import { blob, box } from '../lib/solid.ts';
-import type { V2 } from '../lib/math.ts';
+import { curve, type V2 } from '../lib/math.ts';
 import type { Part } from '../lib/mesh.ts';
-import { fromFront, fromRear, patch, ribbon, trace, tube } from '../lib/project.ts';
+import { fromFront, fromRear, fromTop, patch, ribbon, rod, trace, tube } from '../lib/project.ts';
 import { circle, roundPolygon, spline } from '../lib/shapes2d.ts';
 
 /** Small fittings that make the body read as a real car up close: wipers, washer jets, parking sensors, camera. */
 export function buildDetails(spec: CarSpec, shell: Field): Part[] {
   const parts: Part[] = [];
-  const y0 = Math.min(...spec.glass.screen.map((p) => p[1]));
 
-  // Low sensor pod centred over the windscreen on the LiDAR-equipped cars.
-  const roof = cast(shell, [2.37, 2.2, 0], [0, -1, 0]);
-  if (roof) {
-    const y0 = roof[1];
-    const pod: Field = (x, y, z) => box(x - 2.37, y - y0 + 0.007, z, 0.124, 0.055, 0.151, 0.035);
-    parts.push(blob('gloss', pod, [2.23, y0 - 0.08, -0.17], [2.51, y0 + 0.07, 0.17], 0.012));
-    parts.push(patch(pod, 'lens', roundPolygon([[-0.12, y0 - 0.012], [0.12, y0 - 0.012], [0.107, y0 + 0.035], [-0.107, y0 + 0.035]], 0.01), fromFront, { lift: 0.002 }));
-  }
+  // Black scuttle between the bonnet and the windscreen
+  const [p0, p1, p2] = spec.glass.screen as [V2, V2, V2];
+  const foot = curve([[-0.95, p2[1]], [-p2[0], p2[1]], [-p1[0], p1[1]], p0, p1, p2, [0.95, p2[1]]], 0.05);
+  const inPlan = (gap: number, wide: number): V2[] => Array.from({ length: 41 }, (_, i): V2 => {
+    const z = (i / 20 - 1) * wide, hit = cast(shell, [-0.6, foot(z) + 0.014, z], [1, 0, 0]);
+    return [(hit?.[0] ?? 1.5) - gap, z];
+  });
+  parts.push(ribbon(shell, 'cladding', inPlan(0.016, p2[0] - 0.012), 0.036, fromTop, { step: 0.016, lift: 0.0028 }));
+  parts.push(ribbon(shell, 'gap', [[spec.hoodSide.at(-1)![0], -spec.hoodSide.at(-1)![1]], ...inPlan(0.036, 0.72), spec.hoodSide.at(-1)!], 0.0048, fromTop, { step: 0.01, lift: 0.0018 }));
 
-  // Wipers rest along the bottom of the windscreen, one overlapping the other
-  for (const [from, to, rise] of [[0.6, -0.06, 0.03], [-0.12, -0.62, 0.022]] as const) {
-    const blade = spline([[from, y0 + 0.022], [(from + to) / 2, y0 + 0.032 + rise * 0.6], [to, y0 + 0.03 + rise]] as V2[], 12);
-    parts.push(tube('cladding', trace(shell, blade, fromFront, 0.011, 0.012), 0.0065, 8));
-    const arm: V2[] = [[from + 0.03, y0 - 0.004], [from - 0.12, y0 + 0.034], [(from + to) / 2, y0 + 0.036 + rise * 0.6]];
-    parts.push(tube('cladding', trace(shell, spline(arm, 12), fromFront, 0.022, 0.012), (t) => 0.0085 - 0.004 * t, 8));
+  // Wipers rest low along the windscreen, one after the other, on arms that rise from the scuttle
+  for (const [from, to] of [[0.64, -0.03], [-0.09, -0.64]] as const) {
+    const on = (t: number, up: number): V2 => { const z = from + (to - from) * t; return [z, foot(z) + up]; };
+    parts.push(rod('cladding', trace(shell, spline([on(0, 0.017), on(0.3, 0.023), on(0.65, 0.029), on(1, 0.033)], 10), fromFront, 0.0095, 0.012), 0.0062, 8));
+    parts.push(tube('cladding', trace(shell, spline([on(0.03, 0.0065), on(0.14, 0.022), on(0.3, 0.031), on(0.52, 0.031)], 10), fromFront, 0.02, 0.012), (t) => 0.0088 - 0.0042 * t, 10));
   }
 
   // Parking sensors front and rear, flush with the bumper
@@ -38,8 +36,8 @@ export function buildDetails(spec: CarSpec, shell: Field): Part[] {
   for (const s of [1, -1]) {
     dot(s * Math.min(wide + 0.05, 0.7), low - 0.07, fromFront);
     dot(s * 0.34, low, fromFront);
-    dot(s * 0.3, spec.tail.plate.y - 0.24, fromRear(spec.length));
-    dot(s * 0.66, spec.tail.plate.y - 0.22, fromRear(spec.length));
+    dot(s * 0.3, Math.max(...spec.cladding.map((p) => p[1])) - 0.05, fromRear(spec.length));
+    dot(s * 0.6, Math.max(...spec.cladding.map((p) => p[1])) - 0.06, fromRear(spec.length));
   }
 
   // Camera under the badge

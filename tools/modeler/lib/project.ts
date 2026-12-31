@@ -12,10 +12,46 @@ export const fromFront: Projector = (z, y) => ({ o: [-0.6, y, z], d: [1, 0, 0] }
 export const fromRear = (length: number): Projector => (z, y) => ({ o: [length + 0.6, y, z], d: [-1, 0, 0] });
 export const fromTop: Projector = (x, z) => ({ o: [x, 2.4, z], d: [0, -1, 0] });
 
+/** Flips shared edges until every triangle in the plane is as plump as its corners allow. */
+function relax(mesh: Mesh): Mesh {
+  const { pos } = mesh, idx = mesh.idx.slice();
+  const turn = (a: number, b: number, c: number) =>
+    (pos[b * 3]! - pos[a * 3]!) * (pos[c * 3 + 1]! - pos[a * 3 + 1]!) - (pos[b * 3 + 1]! - pos[a * 3 + 1]!) * (pos[c * 3]! - pos[a * 3]!);
+  /** Cotangent of the corner at c, facing the edge ab. */
+  const cot = (a: number, b: number, c: number) => {
+    const ux = pos[a * 3]! - pos[c * 3]!, uy = pos[a * 3 + 1]! - pos[c * 3 + 1]!, vx = pos[b * 3]! - pos[c * 3]!, vy = pos[b * 3 + 1]! - pos[c * 3 + 1]!;
+    return (ux * vx + uy * vy) / Math.max(1e-12, Math.abs(ux * vy - uy * vx));
+  };
+  for (let t = 0; t < idx.length; t += 3) if (turn(idx[t]!, idx[t + 1]!, idx[t + 2]!) < 0) [idx[t + 1], idx[t + 2]] = [idx[t + 2]!, idx[t + 1]!];
+  for (let sweep = 0; sweep < 24; sweep++) {
+    const open = new Map<number, number>(), moved = new Uint8Array(idx.length / 3);
+    let flips = 0;
+    for (let t = 0; t < idx.length; t += 3) for (let k = 0; k < 3; k++) {
+      const a = idx[t + k]!, b = idx[t + ((k + 1) % 3)]!, other = open.get(b * 4194304 + a);
+      if (other === undefined) { open.set(a * 4194304 + b, t); continue; }
+      if (moved[t / 3] || moved[other / 3]) continue;
+      const c = idx[t + ((k + 2) % 3)]!, d = [0, 1, 2].map((i) => idx[other + i]!).find((i) => i !== a && i !== b)!;
+      if (cot(a, b, c) + cot(a, b, d) > -1e-6 || turn(c, a, d) <= 1e-12 || turn(c, d, b) <= 1e-12) continue;
+      idx[t] = c; idx[t + 1] = a; idx[t + 2] = d;
+      idx[other] = c; idx[other + 1] = d; idx[other + 2] = b;
+      moved[t / 3] = moved[other / 3] = 1;
+      flips++;
+      break;
+    }
+    if (!flips) break;
+  }
+  return { pos, idx };
+}
+
 export function triangulate(poly: V2[], size: number): Mesh {
   const faces = ShapeUtils.triangulateShape(poly.map(([x, y]) => new Vector2(x, y)), []);
-  const flat: Mesh = { pos: poly.flatMap(([x, y]) => [x, y, 0]), idx: faces.flat() };
-  return refine(flat, () => size, (_x, _y, z) => z, 7);
+  let flat: Mesh = relax({ pos: poly.flatMap(([x, y]) => [x, y, 0]), idx: faces.flat() });
+  for (let pass = 0; pass < 7; pass++) {
+    const finer = refine(flat, () => size, (_x, _y, z) => z, 1);
+    if (finer.pos.length === flat.pos.length) break;
+    flat = relax(finer);
+  }
+  return flat;
 }
 
 interface PatchOptions { size?: number; lift?: number; uv?: 'plain' | 'mirrored' }
@@ -67,11 +103,12 @@ function resample(line: V2[], step: number, closed: boolean): V2[] {
   return out;
 }
 
-interface RibbonOptions { lift?: number; step?: number; closed?: boolean; }
+/** `taper` lets an open strip run out to nothing over this distance at both ends. */
+interface RibbonOptions { lift?: number; step?: number; closed?: boolean; taper?: number }
 
 /** A strip of constant width that follows a line drawn on the body: shut lines, trims, badges. */
 export function ribbon(surface: Field, material: string, line: V2[], width: number, project: Projector, options: RibbonOptions = {}): Part {
-  const { lift = 0.0009, step = 0.01, closed = false } = options;
+  const { lift = 0.0009, step = 0.01, closed = false, taper = 0 } = options;
   const hits = resample(line, step, closed)
     .map(([u, v]) => { const r = project(u, v); return cast(surface, r.o, r.d); })
     .filter((p): p is V3 => p !== null);
@@ -82,8 +119,9 @@ export function ribbon(surface: Field, material: string, line: V2[], width: numb
     const after = hits[closed ? (i + 1) % n : Math.min(n - 1, i + 1)]!;
     const m = normalAt(surface, hits[i]!);
     const across = normalize(cross(m, normalize(sub(after, before))));
+    const ends = taper && !closed ? Math.min(1, (Math.min(i, n - 1 - i) * step) / taper) : 1;
     for (const s of [0, 1]) {
-      const k = (s ? 0.5 : -0.5) * width;
+      const k = (s ? 0.5 : -0.5) * width * (0.12 + 0.88 * ends);
       const p = settle(surface, [hits[i]![0] + across[0] * k, hits[i]![1] + across[1] * k, hits[i]![2] + across[2] * k], 3, 0.004);
       const pn = normalAt(surface, p);
       for (let a = 0; a < 3; a++) { pos[(i * 2 + s) * 3 + a] = p[a]! + pn[a]! * lift; nor[(i * 2 + s) * 3 + a] = pn[a]!; }
@@ -108,7 +146,7 @@ export function trace(surface: Field, line: V2[], project: Projector, lift = 0, 
 }
 
 /** Thread: short raised stitches along a path. */
-export function stitches(material: string, path: V3[], length = 0.0065, gap = 0.003, radius = 0.00095): Part[] {
+export function stitches(material: string, path: V3[], length = 0.0052, gap = 0.0021, radius = 0.00058): Part[] {
   const out: Part[] = [];
   let from = path[0]!, carry = 0;
   for (let i = 1; i < path.length; i++) {
@@ -116,11 +154,20 @@ export function stitches(material: string, path: V3[], length = 0.0065, gap = 0.
     if (l < 1e-6) continue;
     const on = (s: number): V3 => [from[0] + ((to[0] - from[0]) * s) / l, from[1] + ((to[1] - from[1]) * s) / l, from[2] + ((to[2] - from[2]) * s) / l];
     let s = carry;
-    for (; s + length < l; s += length + gap) out.push(tube(material, [on(s), on(s + length * 0.5), on(s + length)], (t) => radius * (t === 0.5 ? 1.25 : 0.7), 5));
+    for (; s + length < l; s += length + gap) out.push(tube(material, [on(s), on(s + length * 0.5), on(s + length)], (t) => radius * (t === 0.5 ? 1.2 : 0.6), 4));
     carry = Math.max(0, s - l);
     from = to;
   }
   return out;
+}
+
+/** A tube with rounded ends, for piping and rods that stop in the open. */
+export function rod(material: string, path: V3[], radius: number, sides = 8): Part {
+  const beyond = (a: V3, b: V3, by: number): V3 => { const d = normalize(sub(a, b)); return [a[0] + d[0] * by, a[1] + d[1] * by, a[2] + d[2] * by]; };
+  const [a, b, y, z] = [path[0]!, path[1]!, path.at(-2)!, path.at(-1)!];
+  const caps = [0.98, 0.7] as const, n = path.length + 4;
+  return tube(material, [beyond(a, b, radius * caps[0]), beyond(a, b, radius * caps[1]), ...path, beyond(z, y, radius * caps[1]), beyond(z, y, radius * caps[0])],
+    (t) => { const i = Math.round(t * (n - 1)), k = Math.min(i, n - 1 - i); return radius * (k === 0 ? 0.15 : k === 1 ? 0.71 : 1); }, sides);
 }
 
 /** A round bar swept along a 3D path. */

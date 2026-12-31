@@ -23,7 +23,7 @@ function heightMap(size: number, height: (x: number, y: number) => number): THRE
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
-  texture.anisotropy = 8;
+  texture.anisotropy = 2; // read three times per pixel, so more would show in the frame rate first
   texture.needsUpdate = true;
   return texture;
 }
@@ -80,11 +80,33 @@ function weave() {
   });
 }
 
-export const createGrains = () => ({ leather: leather(), perforation: perforation(), wood: wood(), weave: weave() });
+/** Wool blend: a plain weave in which every thread has its own shade. */
+function wool() {
+  const n = 32, rand = random(5), shades = Array.from({ length: n * n }, rand);
+  return heightMap(256, (u, v) => {
+    const i = Math.floor(u * n), j = Math.floor(v * n), over = (i + j) % 2;
+    const across = Math.sin(((over ? u : v) * n % 1) * Math.PI), shade = shades[(over ? j : j + 7) % n * n + (over ? i >> 2 : i)]!;
+    return (0.45 + 0.55 * across) * (0.42 + 0.58 * shade);
+  });
+}
+
+/** Seat belt: a fine twill in raised ribs along its length. One repeat is as long as the strap is wide. */
+function webbing() {
+  const texture = heightMap(128, (u, v) => {
+    const rib = 0.5 + 0.5 * Math.cos(u * 6.283 * 5), edge = Math.min(1, Math.min(u, 1 - u) * 18);
+    const twill = 0.5 + 0.5 * Math.sin((v * 16 + (Math.floor(u * 10) % 2 ? u : -u) * 10) * 6.283);
+    return (0.55 + 0.25 * rib + 0.2 * twill) * (0.72 + 0.28 * edge);
+  });
+  texture.anisotropy = 4;
+  texture.repeat.y = 48; // as `REPEAT` in tools/modeler/parts/belt.ts
+  return texture;
+}
+
+export const createGrains = () => ({ leather: leather(), perforation: perforation(), wood: wood(), weave: weave(), wool: wool(), webbing: webbing() });
 
 export type Grains = ReturnType<typeof createGrains>;
 
-interface Grain {
+export interface Grain {
   map: THREE.Texture;
   /** Width of one repeat, in metres on the car. */
   size: number;
@@ -94,6 +116,15 @@ interface Grain {
   tint: number;
 }
 
+const look = ({ size, bump, tint }: Grain) => new THREE.Vector3(1 / size, bump, tint);
+
+/** Changes the grain of a material made by `grained`. */
+export function regrain(material: THREE.Material, grain: Grain) {
+  const uniforms = material.userData.grain as { uGrain: { value: THREE.Texture }; uGrainLook: { value: THREE.Vector3 } };
+  uniforms.uGrain.value = grain.map;
+  uniforms.uGrainLook.value.copy(look(grain));
+}
+
 /**
  * Lays a grain over a part from three sides, in car coordinates. The generated parts have
  * no texture coordinates, and this way the grain keeps its real size everywhere.
@@ -101,9 +132,11 @@ interface Grain {
 export function grained<T extends THREE.MeshStandardMaterial>(
   material: T, grain: Grain, carInverse: { value: THREE.Matrix4 }, then: (shader: THREE.WebGLProgramParametersWithUniforms) => void,
 ): T {
+  const uniforms = { uGrain: { value: grain.map }, uGrainLook: { value: look(grain) }, uCarInverse: carInverse };
+  material.userData.grain = uniforms;
   material.onBeforeCompile = (shader) => {
     then(shader);
-    Object.assign(shader.uniforms, { uGrain: { value: grain.map }, uGrainLook: { value: new THREE.Vector3(1 / grain.size, grain.bump, grain.tint) }, uCarInverse: carInverse });
+    Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform mat4 uCarInverse; varying vec3 vGrainAt, vGrainFace;')
       .replace('#include <project_vertex>', `#include <project_vertex>
