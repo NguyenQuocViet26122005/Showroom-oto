@@ -8,6 +8,7 @@
 import { spawn } from 'node:child_process';
 import { mkdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { cars as scene } from '../../src/data/cars.ts';
 import { es90 } from './cars/es90.ts';
 import { ex90 } from './cars/ex90.ts';
 import type { CarSpec } from './cars/spec.ts';
@@ -22,7 +23,7 @@ import { buildWheel } from './parts/wheel.ts';
 const cars: CarSpec[] = [es90, ex90];
 const jobs = new Map(cars.flatMap((car) => [
   [car.id as string, () => exterior(car)] as const,
-  [`${car.id}-interior`, (): Node[] => [{ name: 'interior', parts: merge(buildInterior(car, draft ? 0.02 : 0.0105)).map(centred(car)) }]] as const,
+  [`${car.id}-interior`, (): Node[] => [{ name: 'interior', cuts: around(car), parts: merge(buildInterior(car, draft ? 0.02 : 0.0105)).map(centred(car)) }]] as const,
 ]));
 
 const args = process.argv.slice(2);
@@ -38,6 +39,9 @@ else {
     spawn(process.execPath, [fileURLToPath(import.meta.url), job, ...flags], { stdio: 'inherit' }).on('close', (code) => done(code ?? 1)))));
   process.exitCode = Math.max(...codes);
 }
+
+/** Cuts the cabin just ahead of the visitor's eyes and just behind them. */
+function around({ id }: CarSpec) { return [scene[id].eye[0] - 0.14, scene[id].eye[0] + 0.16]; }
 
 /** The web scene puts the middle of the car at the origin. */
 function centred(car: CarSpec) {
@@ -56,7 +60,7 @@ function exterior(car: CarSpec): Node[] {
   const hull = finish('hull', polygonise(touch, [-0.1, -0.05, -1.1], [car.length + 0.1, 1.9, 1.1], 0.045), touch);
   return [
     { name: 'hull', parts: [centred(car)(hull)] },
-    { name: 'exterior', parts: merge(parts).map(centred(car)) },
+    { name: 'exterior', cuts: [-0.85, 0.85], parts: merge(parts).map(centred(car)) },
     { name: 'wheel', parts: merge(buildWheel(car.wheel)), at, turn: at.map((p) => (p[2] > 0 ? 0 : Math.PI)) },
   ];
 }

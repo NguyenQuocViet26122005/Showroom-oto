@@ -10,6 +10,7 @@ import { bearingFromYaw, START_YAW } from './bearing';
 import { Sharpness } from './resolution';
 import { coast, dragSpeed, glide, mobileFraming } from './motion';
 import { CarModel } from './car-model';
+import { FloorMirror } from './floor-mirror';
 import { createGrains } from './grains';
 import { CarPaint } from './materials';
 import { createRoom } from './room';
@@ -52,7 +53,8 @@ export class Showroom {
   private readonly turntable = new THREE.Group();
   private readonly dial = createDial();
   private readonly arrows = createTurnArrows();
-  private readonly room = createRoom();
+  private readonly mirror = new FloorMirror();
+  private readonly room = createRoom(this.mirror.uniforms);
   private readonly paint = new CarPaint();
   private readonly loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   private readonly grains = createGrains();
@@ -81,6 +83,8 @@ export class Showroom {
   private dragging = false;
   /** Fingers or the mouse on the canvas, measured from the middle of the clear area. */
   private readonly touches = new Map<number, { x: number; y: number }>();
+  /** The top left corner of the canvas in the window. Asked for once per touch: the answer can make the browser lay out the page. */
+  private readonly corner = { x: 0, y: 0 };
   private readonly press = { time: 0, moved: 0, tap: { time: -1e9, x: 0, y: 0 } };
   /** While zoomed in: a point of the car, and where on the screen it is being held. */
   private focus: { point: THREE.Vector3; x: number; y: number } | null = null;
@@ -171,8 +175,13 @@ export class Showroom {
     if (!model) {
       model = CarModel.load(cars[id], { loader: this.loader, paint: this.paint, grains: this.grains, cabinLight: this.cabinLight }, (ratio) => this.track(id, ratio))
         .then(async (car) => {
-          // Compile before starting the clock so the first visible wheel turns aren't skipped.
+          // Compile and send it before starting the clock so the first visible wheel turns aren't skipped.
           if (!this.stop.signal.aborted) await this.renderer.compileAsync(car.group, this.camera, this.scene);
+          if (this.mirror.strength) { // then the programs are there already, from the first car
+            await this.mirror.compile(this.renderer, this.scene, car.group);
+            car.mirrorReady = true;
+          }
+          await car.send(this.renderer, this.scene, () => this.breathe());
           return car;
         });
       model.then(() => this.track(id, 1), () => { this.models.delete(id); this.progress.delete(id); });
@@ -216,13 +225,23 @@ export class Showroom {
         return;
       }
       if (this.stop.signal.aborted) return;
-      await model.warm(this.renderer, this.camera, this.scene, () => new Promise((next) => setTimeout(next, this.moving() ? 40 : 4)));
+      await model.warm(this.renderer, this.camera, this.scene, () => this.breathe());
       if (this.stop.signal.aborted) return;
       this.track(file, 1);
       model.setUpholstery(findUpholstery(this.wanted.upholstery));
+      await this.mirror.compile(this.renderer, this.scene, model.group);
+      if (this.stop.signal.aborted) return;
+      model.mirrorReady = true;
+      if (!this.mirror.strength) gsap.to(this.mirror, { strength: 1, duration: still() ? 0 : 0.8, onUpdate: this.invalidate });
       this.invalidate();
     }
     this.whenIdle(() => void this.photographCabin(model));
+  }
+
+  /** Leaves time for pictures between the steps of work in the background. */
+  private breathe(): Promise<unknown> {
+    if (!this.current) return Promise.resolve(); // nothing to hold up yet
+    return new Promise((next) => setTimeout(next, this.moving() ? 40 : 4));
   }
 
   // --- What is still on its way --------------------------------------------------------------
@@ -378,8 +397,12 @@ export class Showroom {
   }
 
   private locate(e: PointerEvent | WheelEvent) {
-    const canvas = this.canvas.getBoundingClientRect(), { area } = this.layout;
-    return { x: e.clientX - canvas.left - area.x - area.width / 2, y: e.clientY - canvas.top - area.y - area.height / 2 };
+    const { corner, layout: { area } } = this;
+    if (!this.touches.size) {
+      const { left, top } = this.canvas.getBoundingClientRect();
+      Object.assign(corner, { x: left, y: top });
+    }
+    return { x: e.clientX - corner.x - area.x - area.width / 2, y: e.clientY - corner.y - area.y - area.height / 2 };
   }
 
   private grab = (e: PointerEvent) => {
@@ -533,7 +556,9 @@ export class Showroom {
   private redraw() {
     const { width, height } = this.layout;
     if (!width || !height || this.contextLost) return;
-    this.renderer.setDrawingBufferSize(width, height, this.sharpness.ratio(width, height, devicePixelRatio));
+    const ratio = this.sharpness.ratio(width, height, devicePixelRatio), { canvas, renderer } = this;
+    if (renderer.getPixelRatio() !== ratio || canvas.width !== Math.floor(width * ratio) || canvas.height !== Math.floor(height * ratio))
+      renderer.setDrawingBufferSize(width, height, ratio);
     // Resizing clears the canvas, so draw in the same task
     this.place();
     this.renderer.render(this.scene, this.camera);
@@ -590,6 +615,10 @@ export class Showroom {
     camera.updateMatrixWorld();
     if (this.current) this.paint.sweep.uCarInverse.value.copy(this.current.group.matrixWorld).invert();
     if (this.shown === 'interior') this.current?.reflect(this.renderer, this.scene);
+    if (this.shown === 'exterior' && this.current?.mirrorReady)
+      this.mirror.draw(this.renderer, this.scene, camera, this.current, turntable, W, H, this.renderer.getPixelRatio());
+    else this.mirror.uniforms.uMirrorOn.value = 0;
+    this.current?.fit(camera, H);
   }
 
   // --- Pictures ------------------------------------------------------------------------------
@@ -599,11 +628,15 @@ export class Showroom {
     const out = document.createElement('canvas');
     out.width = width;
     out.height = height;
-    if (this.canvas.width !== width || this.canvas.height !== height || this.renderer.getPixelRatio() !== 1)
-      this.renderer.setDrawingBufferSize(width, height, 1);
+    const { canvas, renderer, layout } = this;
+    if (canvas.width < width || canvas.height < height) renderer.setDrawingBufferSize(width, height, 1);
+    // A small one fits in the bottom left corner of the canvas, which then need not change its size twice
+    const ratio = renderer.getPixelRatio();
+    renderer.setViewport(0, 0, width / ratio, height / ratio);
     this.place({ width, height });
-    this.renderer.render(this.scene, this.camera);
-    out.getContext('2d')!.drawImage(this.canvas, 0, 0);
+    renderer.render(this.scene, this.camera);
+    out.getContext('2d')!.drawImage(canvas, 0, canvas.height - height, width, height, 0, 0, width, height);
+    renderer.setViewport(0, 0, layout.width, layout.height);
     return out;
   }
 
@@ -625,22 +658,27 @@ export class Showroom {
     }
   }
 
+  /** One cover at a time, and only while nothing moves. */
   private async photographCabin(model: CarModel) {
     const { id } = model.car;
-    if (this.photographed.has(id) || model !== this.current) return;
-    await this.until(() => !this.moving());
-    if (this.stop.signal.aborted || model !== this.current) return;
+    if (this.photographed.has(id)) return;
     this.photographed.add(id);
-    const pictures = this.aside({ lookYaw: LOOK_YAW, lookPitch: LOOK_PITCH - 2, lookZoom: 1 }, 'interior', () => {
-      try {
-        return Object.fromEntries(upholsteries.map((u) => {
-          model.setUpholstery(u);
-          return [u.id, this.picture(400, 264).toDataURL('image/jpeg', 0.9)];
-        }));
-      } finally {
-        model.setUpholstery(findUpholstery(this.wanted.upholstery));
-      }
-    });
+    const pictures: Record<string, string> = {};
+    for (const upholstery of upholsteries) {
+      await new Promise((next) => setTimeout(next, 60));
+      await this.until(() => !this.moving());
+      if (this.stop.signal.aborted || model !== this.current) { this.photographed.delete(id); return; }
+      const shot = this.aside({ lookYaw: LOOK_YAW, lookPitch: LOOK_PITCH - 2, lookZoom: 1 }, 'interior', () => {
+        model.setUpholstery(upholstery);
+        try {
+          return this.picture(400, 264);
+        } finally {
+          model.setUpholstery(findUpholstery(this.wanted.upholstery));
+        }
+      });
+      const file = await new Promise<Blob | null>((done) => shot.toBlob(done, 'image/jpeg', 0.9));
+      if (file) pictures[upholstery.id] = URL.createObjectURL(file);
+    }
     this.events.onThumbnails(id, pictures);
   }
 
@@ -678,9 +716,11 @@ export class Showroom {
     gsap.killTweensOf([this.canvas, this.paint.sweep.uFront]);
     for (const model of this.models.values()) void model.then((m) => m.dispose(), () => {});
     for (const mesh of [this.dial, this.arrows, ...this.room]) { mesh.geometry.dispose(); (mesh.material as THREE.Material).dispose(); }
-    for (const texture of [...Object.values(this.grains), this.cabinLight, this.scene.environment]) texture?.dispose();
+    for (const texture of [...Object.values(this.grains.maps), this.cabinLight, this.scene.environment]) texture?.dispose();
     this.passage?.kill();
     this.travel?.kill();
+    gsap.killTweensOf(this.mirror);
+    this.mirror.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }

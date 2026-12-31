@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import type { Car } from '@/data/cars';
+import { SHADOW_RIM } from './patterns';
+import { patterned } from './workshop';
 
 type RGB = [number, number, number];
 interface Panel { size: [number, number]; at: [number, number, number]; level: number; tint?: number }
@@ -87,34 +89,15 @@ export const createCabinEnvironment = (renderer: THREE.WebGLRenderer) =>
     ],
   });
 
-/** Soft contact shadow computed from the footprint; no shadow map to redraw every frame. */
-export function createGroundShadow(car: Car): THREE.Mesh {
-  const W = 320, H = 192;
-  const spanX = car.size.length + 2.6, spanZ = car.size.width + 2.6;
-  const data = new Uint8Array(W * H * 4);
-  const falloff = (d: number, s: number) => (d <= 0 ? 1 : Math.exp(-(d * d) / (2 * s * s)));
-  for (let j = 0; j < H; j++)
-    for (let i = 0; i < W; i++) {
-      const x = (i / (W - 1) - 0.5) * spanX, z = Math.abs((j / (H - 1) - 0.5) * spanZ);
-      const qx = Math.abs(x) - (car.size.length / 2 - 0.55), qz = z - (car.size.width / 2 - 0.42);
-      const body = Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - 0.22;
-      let shade = 0.32 * falloff(body, 0.48) + 0.42 * falloff(body + 0.15, 0.18)
-        + 0.14 * falloff(body + 0.36, 0.17);
-      for (const a of car.axles) {
-        const tyre = Math.hypot(Math.max(Math.abs(x - a) - 0.1, 0), Math.max(Math.abs(z - (car.size.width / 2 - 0.15)) - 0.1, 0));
-        shade += (1 - shade) * (0.52 * falloff(tyre, 0.16) + 0.48 * falloff(tyre, 0.042));
-      }
-      data[(j * W + i) * 4 + 3] = Math.round(Math.min(1, shade) * 255);
-    }
-  const texture = new THREE.DataTexture(data, W, H);
-  texture.magFilter = texture.minFilter = THREE.LinearFilter;
-  texture.needsUpdate = true;
+/** The shadow under a car that stands on the floor; it is there when `ready`. */
+export function createGroundShadow({ size, axles }: Car): { mesh: THREE.Mesh; ready: Promise<void> } {
+  const { texture, ready } = patterned({ kind: 'shadow', size: { length: size.length, width: size.width }, axles });
   const mesh = new THREE.Mesh(
-    new THREE.PlaneGeometry(spanX, spanZ),
+    new THREE.PlaneGeometry(size.length + SHADOW_RIM, size.width + SHADOW_RIM),
     new THREE.MeshBasicMaterial({ map: texture, transparent: true, depthWrite: false, toneMapped: false }),
   );
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.y = 0.002;
   mesh.renderOrder = -1;
-  return mesh;
+  return { mesh, ready };
 }

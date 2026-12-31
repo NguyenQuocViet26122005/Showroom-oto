@@ -1,110 +1,27 @@
 import * as THREE from 'three';
+import type { Cover } from './patterns';
+import { patterned } from './workshop';
 
-/** Small seeded generator, so the leather looks the same on every visit. */
-function random(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+const covers: readonly Cover[] = ['leather', 'perforation', 'wood', 'weave', 'wool', 'webbing'];
 
-/** A repeating greyscale height map: 0 is a pore, 1 is the surface. */
-function heightMap(size: number, height: (x: number, y: number) => number): THREE.DataTexture {
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
-    const v = Math.round(Math.min(1, Math.max(0, height(x / size, y / size))) * 255), i = (y * size + x) * 4;
-    data[i] = data[i + 1] = data[i + 2] = v;
-    data[i + 3] = 255;
-  }
-  const texture = new THREE.DataTexture(data, size, size);
-  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.anisotropy = 2; // read three times per pixel, so more would show in the frame rate first
-  texture.needsUpdate = true;
-  return texture;
-}
+export type Grains = Record<Cover, THREE.Texture>;
 
-/** Pebbled leather: the creases between irregular cells. */
-function leather() {
-  const n = 26, rand = random(7);
-  const seeds = Array.from({ length: n * n }, () => [rand(), rand(), rand()] as const);
-  return heightMap(384, (u, v) => {
-    const x = u * n, y = v * n, cx = Math.floor(x), cy = Math.floor(y);
-    let near = 9, next = 9, tone = 0;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-      const s = seeds[((cy + j + n) % n) * n + ((cx + i + n) % n)]!;
-      const d = Math.hypot(cx + i + s[0] - x, cy + j + s[1] - y);
-      if (d < near) { next = near; near = d; tone = s[2]; } else if (d < next) next = d;
-    }
-    return Math.min(1, (next - near) * 3.2) * 0.75 + 0.18 + tone * 0.07;
+/** The grain of every cover in the cabin. The textures are empty until `ready`. */
+export function createGrains(): { maps: Grains; ready: Promise<unknown> } {
+  const maps = {} as Grains;
+  const made = covers.map((name) => {
+    const { texture, ready } = patterned({ kind: 'cover', name });
+    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+    texture.minFilter = THREE.LinearMipmapLinearFilter;
+    texture.generateMipmaps = true;
+    texture.anisotropy = 2; // read three times per pixel, so more would show in the frame rate first
+    maps[name] = texture;
+    return ready;
   });
+  maps.webbing.anisotropy = 4;
+  maps.webbing.repeat.y = 48; // as `REPEAT` in tools/modeler/parts/belt.ts
+  return { maps, ready: Promise.all(made) };
 }
-
-/** Rows of punched holes, every other row shifted by half a step. */
-function perforation() {
-  const n = 8;
-  return heightMap(256, (u, v) => {
-    const row = Math.floor(v * n), x = (u * n + (row % 2) * 0.5) % 1;
-    const d = Math.hypot(x - 0.5, (v * n) % 1 - 0.5);
-    return Math.min(1, Math.max(0, (d - 0.15) * 9));
-  });
-}
-
-/** Open-pored ash: long fibres along x, in bands of lighter and darker growth. */
-function wood() {
-  const size = 512, rand = random(21), rows = new Float32Array(size), fibres = new Float32Array(size * size).fill(1);
-  const waves = Array.from({ length: 14 }, (_, i) => ({ f: 1 + Math.round(rand() * (4 + i * 5)), p: rand() * 6.283, a: 1 / (1 + i * 0.35) }));
-  for (let y = 0; y < size; y++) rows[y] = waves.reduce((s, w) => s + w.a * Math.sin((y / size) * 6.283 * w.f + w.p), 0) * 0.055;
-  for (let k = 0; k < 5200; k++) {
-    const y = Math.floor(rand() * size), x0 = Math.floor(rand() * size), long = 30 + rand() * 190, depth = 0.12 + rand() * 0.42;
-    for (let i = 0; i < long; i++) {
-      const o = y * size + ((x0 + i) % size), fade = Math.sin((i / long) * Math.PI);
-      fibres[o] = Math.min(fibres[o]!, 1 - depth * fade);
-    }
-  }
-  return heightMap(size, (u, v) => {
-    const x = Math.floor(u * size), y = Math.floor(v * size);
-    return 0.82 * fibres[y * size + x]! + rows[y]! + 0.06 * Math.sin(u * 6.283 + rows[y]! * 40);
-  });
-}
-
-function weave() {
-  const n = 10;
-  return heightMap(128, (u, v) => {
-    const x = (u * n) % 1, y = (v * n) % 1, over = (Math.floor(u * n) + Math.floor(v * n)) % 2;
-    return 0.3 + 0.7 * Math.sin((over ? x : y) * Math.PI);
-  });
-}
-
-/** Wool blend: a plain weave in which every thread has its own shade. */
-function wool() {
-  const n = 32, rand = random(5), shades = Array.from({ length: n * n }, rand);
-  return heightMap(256, (u, v) => {
-    const i = Math.floor(u * n), j = Math.floor(v * n), over = (i + j) % 2;
-    const across = Math.sin(((over ? u : v) * n % 1) * Math.PI), shade = shades[(over ? j : j + 7) % n * n + (over ? i >> 2 : i)]!;
-    return (0.45 + 0.55 * across) * (0.42 + 0.58 * shade);
-  });
-}
-
-/** Seat belt: a fine twill in raised ribs along its length. One repeat is as long as the strap is wide. */
-function webbing() {
-  const texture = heightMap(128, (u, v) => {
-    const rib = 0.5 + 0.5 * Math.cos(u * 6.283 * 5), edge = Math.min(1, Math.min(u, 1 - u) * 18);
-    const twill = 0.5 + 0.5 * Math.sin((v * 16 + (Math.floor(u * 10) % 2 ? u : -u) * 10) * 6.283);
-    return (0.55 + 0.25 * rib + 0.2 * twill) * (0.72 + 0.28 * edge);
-  });
-  texture.anisotropy = 4;
-  texture.repeat.y = 48; // as `REPEAT` in tools/modeler/parts/belt.ts
-  return texture;
-}
-
-export const createGrains = () => ({ leather: leather(), perforation: perforation(), wood: wood(), weave: weave(), wool: wool(), webbing: webbing() });
-
-export type Grains = ReturnType<typeof createGrains>;
 
 export interface Grain {
   map: THREE.Texture;

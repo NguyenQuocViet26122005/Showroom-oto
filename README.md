@@ -70,6 +70,8 @@ Nếu nhóm có mô hình được cấp phép, có thể thay file trong `publi
 - Tên vật liệu phải khớp với `src/features/showroom/engine/materials.ts` (ví dụ `paint`, `glass`, `tyre`, `seat`). Gặp tên lạ, trang sẽ báo lỗi và ghi tên đó vào console.
 - Chỉnh vị trí mắt người ngồi bằng `eye` trong `src/data/cars.ts`.
 
+Để máy yếu vẫn chạy mượt, mỗi phần của xe có thêm vài bản ít tam giác hơn nằm chung file. Trang chỉ dùng bản gọn khi độ lệch nhỏ hơn mức mắt thấy được, nên phóng to là về lại bản đầy đủ. Ngưỡng chọn nằm trong `src/features/showroom/engine/detail.ts`, cách tạo các bản nằm trong `tools/modeler/lib/gltf.ts`. Mô hình tự thay vào không cần có các bản này.
+
 ## Đưa lên mạng
 
 Tên và kiểu dáng xe thuộc về Volvo Cars. Trang có ghi chú về bản mô phỏng độc lập ở cuối trang và thẻ `noindex` để máy tìm kiếm bỏ qua.

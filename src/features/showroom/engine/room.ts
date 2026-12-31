@@ -16,8 +16,22 @@ const common = `
   /** 1 below the line. */
   float under(float d) { return 1.0 - smoothstep(0.0, max(fwidth(d), 1e-5), d); }`;
 
-/** Honed concrete: light falls in through the glass, and the frames lie in it as long soft streaks. */
+/** Honed concrete: light falls in through the glass, and the frames lie in it as long soft streaks. The car stands in front of them. */
 const floor = `
+  uniform sampler2D uMirror; uniform vec2 uMirrorPixel; uniform vec4 uMirrorCar; uniform vec3 uMirrorAt; uniform float uMirrorOn;
+  /** What the mirrored look meets of the car. The further it goes from the floor, the softer. */
+  vec4 car(vec3 d) {
+    float c = uMirrorCar.x, s = uMirrorCar.y, x = vAt.x - uMirrorAt.x;
+    vec2 at = vec2(c * x - s * vAt.z - uMirrorAt.y, s * x + c * vAt.z), way = vec2(c * d.x - s * d.z, s * d.x + c * d.z);
+    way = mix(way, vec2(1e-4), lessThan(abs(way), vec2(1e-4)));
+    vec2 near = (-uMirrorCar.zw * sign(way) - at) / way;
+    float far = max(0.0, max(near.x, near.y)), wide = 0.075 * far * uMirrorAt.z / (distance(vAt, cameraPosition) + far);
+    float level = min(5.0, log2(max(1.0, wide)));
+    vec2 uv = gl_FragCoord.xy * uMirrorPixel, reach = 0.7 * exp2(level) / vec2(textureSize(uMirror, 0));
+    uv.y = 1.0 - uv.y;
+    return uMirrorOn * 0.25 * (textureLod(uMirror, uv + reach * vec2(0.38, 0.92), level) + textureLod(uMirror, uv + reach * vec2(-0.92, 0.38), level)
+      + textureLod(uMirror, uv + reach * vec2(-0.38, -0.92), level) + textureLod(uMirror, uv + reach * vec2(0.92, -0.38), level));
+  }
   void main() {
     vec3 d = normalize(vAt - cameraPosition);
     float toBack = vAt.z + ${f(BACK)}, toFront = ${f(FRONT)} - vAt.z;
@@ -32,6 +46,7 @@ const floor = `
     vec3 light = mix(mix(MID, HAZE, 0.55), HAZE, smoothstep(0.4, 2.4, high));
     light = mix(FRAME, light, 0.72 + 0.28 * smoothstep(0.0, 0.035 + blur, bay));
     light = mix(light, PLASTER * 0.9, smoothstep(${f(HEAD - 0.4)} - blur, ${f(HEAD + 0.2)} + blur, high));
+    if (uMirrorOn > 0.0) { vec4 seen = car(d); light = light * (1.0 - seen.a) + seen.rgb; }
     float graze = 1.0 + d.y, two = graze * graze;
     c = mix(c, light, (0.07 + 0.75 * two * two * graze) * step(0.02, -d.z));
     c *= 1.0 - 0.16 * exp((abs(vAt.x) - ${f(WIDE)}) * 1.6);
@@ -106,11 +121,11 @@ const finish = `
   gl_FragColor.rgb += (fract(52.9829 * fract(dot(gl_FragCoord.xy, vec2(0.06711, 0.00584)))) - 0.5) / 300.0;
   #include <colorspace_fragment>`;
 
-function surface(width: number, height: number, fragment: string, place: (g: THREE.PlaneGeometry) => void) {
+function surface(width: number, height: number, fragment: string, place: (g: THREE.PlaneGeometry) => void, uniforms: Record<string, THREE.IUniform> = {}) {
   const geometry = new THREE.PlaneGeometry(width, height);
   place(geometry);
   const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    depthWrite: false, toneMapped: false,
+    depthWrite: false, toneMapped: false, uniforms,
     vertexShader: 'varying vec3 vAt; void main() { vAt = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }',
     fragmentShader: common + fragment.replace('#include <finish>', finish),
   }));
@@ -125,10 +140,10 @@ function surface(width: number, height: number, fragment: string, place: (g: THR
  * Everything is worked out per pixel, so there is nothing to download and it is sharp at any zoom.
  * Every surface has a program of its own; in a shared one, each pixel would pay for all of them.
  */
-export function createRoom(): THREE.Mesh[] {
+export function createRoom(mirror: Record<string, THREE.IUniform>): THREE.Mesh[] {
   const middle = (FRONT - BACK) / 2, deep = FRONT + BACK;
   return [
-    surface(WIDE * 2, deep, floor, (g) => g.rotateX(-Math.PI / 2).translate(0, 0, middle)),
+    surface(WIDE * 2, deep, floor, (g) => g.rotateX(-Math.PI / 2).translate(0, 0, middle), mirror),
     surface(WIDE * 2, deep, ceiling, (g) => g.rotateX(Math.PI / 2).translate(0, TALL, middle)),
     surface(WIDE * 2, TALL, glass(WIDE + 1), (g) => g.translate(0, TALL / 2, -BACK)),
     surface(WIDE * 2, TALL, glass(10.5), (g) => g.rotateY(Math.PI).translate(0, TALL / 2, FRONT)),
