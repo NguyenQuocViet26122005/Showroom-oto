@@ -2,7 +2,7 @@
 
 Showroom ảo tương tác cho **Volvo ES90** (sedan) và **EX90** (SUV): xoay xe 360°, đổi màu sơn (có cả màu tự chọn), vào ngồi trong khoang, lưu cấu hình và xem thử form đặt lái thử.
 
-**Xem trực tiếp:** https://showroom-oto.datbanhcm.workers.dev
+**Xem trực tiếp:** https://showroom-oto.pages.dev
 
 > Đây là bản ý tưởng cho đồ án sinh viên, không thuộc Volvo Cars. Form lái thử không gửi hay lưu gì cả.
 
