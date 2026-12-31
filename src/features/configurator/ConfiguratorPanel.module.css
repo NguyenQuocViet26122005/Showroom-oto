@@ -6,7 +6,6 @@
 
 /* Keep all paint options visible as the panel enters the phone viewport. */
 @media (max-width: 999px) {
-  .panel { border-radius: var(--r-card) var(--r-card) 0 0; }
   .choices { padding-inline: max(var(--s4), env(safe-area-inset-left)) max(var(--s4), env(safe-area-inset-right)); }
   .actions {
     padding: var(--s3) var(--s4) max(var(--s3), env(safe-area-inset-bottom));

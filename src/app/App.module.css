@@ -24,10 +24,17 @@
   padding: 0 0 var(--s4);
   background:
     radial-gradient(65% 43% at 36% 40%, var(--glow), transparent),
-    linear-gradient(var(--wall) 48%, color-mix(in oklab, var(--floor), black 7%) 57%, var(--floor) 59%, #eeeae7 74%, var(--floor));
+    linear-gradient(var(--wall) 48%, color-mix(in oklab, var(--floor), black 7%) 57%, var(--floor) 59%, #eeeae7 74%, var(--floor-edge, var(--floor)) 100%);
 }
 .panel { order: 3; position: relative; z-index: 1; }
 .note { order: 4; padding: var(--s4); font-size: var(--text-xs); color: var(--ink-soft); background: var(--card); }
+/* When stacked, the studio floor runs straight into the paint picker. */
+@media (max-width: 999px) {
+  .stage { --floor-edge: var(--card); }
+  .showroom[data-view='interior'] .stage canvas {
+    mask-image: linear-gradient(black calc(100% - 64px), transparent);
+  }
+}
 @media (max-width: 374px) {
   .top h1 { font-size: 1.625rem; }
 }
