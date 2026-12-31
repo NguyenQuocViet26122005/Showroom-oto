@@ -1,0 +1,5 @@
+# Read by Cloudflare. The names or addresses of these files change with their content.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/models/*
+  Cache-Control: public, max-age=31536000, immutable

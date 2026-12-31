@@ -20,7 +20,6 @@ npm run dev     # mở địa chỉ hiện ra trong terminal
 | `npm run dev` | Chạy khi đang phát triển |
 | `npm run build` | Kiểm tra kiểu rồi đóng gói vào `dist/` |
 | `npm run build:claude` | Đóng gói vào `dist-claude/`, bản dành riêng cho trang trên claude.ai |
-| `npm run deploy` | Đóng gói rồi cập nhật trang trên Cloudflare (cần `npx wrangler login` một lần) |
 | `npm run preview` | Xem thử bản trong `dist/` |
 | `npm test` | Chạy test |
 | `npm run typecheck` | Kiểm tra kiểu cho cả web lẫn công cụ dựng xe |
@@ -42,6 +41,7 @@ src/
   shared/                 Nút, hộp thoại, icon, bản dịch Anh / Việt
   styles/                 Token thiết kế (màu, chữ, khoảng cách) và CSS nền
 public/models/            Bốn file GLB do công cụ bên dưới dựng ra
+tools/vite/               Bước nén và đặt tên file xe khi đóng gói
 tools/modeler/            Công cụ dựng xe, không nằm trong bản web
   cars/                   Số đo từng xe
   parts/                  Thân, chi tiết ngoài, mâm, khoang lái
@@ -74,11 +74,13 @@ Nếu nhóm có mô hình được cấp phép, có thể thay file trong `publi
 
 Tên và kiểu dáng xe thuộc về Volvo Cars. Trang đang có nhãn "Đồ án, không chính thức" ở đầu trang, dòng ghi chú ở cuối trang và thẻ `noindex` để máy tìm kiếm bỏ qua; hãy giữ cả ba khi chia sẻ link công khai.
 
-Trang chính chạy trên Cloudflare Workers, chỉ gồm file tĩnh, cấu hình trong `wrangler.jsonc`. Đẩy code lên GitHub không tự cập nhật trang; hãy chạy `npm run deploy`.
+Trang chính chạy trên Cloudflare Pages và nối thẳng với repo này: đẩy code lên nhánh `main` là trang tự cập nhật. Cài đặt bên Cloudflare: lệnh đóng gói `npm run build`, thư mục kết quả `dist`, phiên bản Node lấy từ `.node-version`.
+
+Để trang mở nhanh, bản đóng gói nén sẵn các file xe, đặt tên theo nội dung để trình duyệt giữ lại cho lần sau (`public/_headers`), tải chiếc xe đầu tiên cùng lúc với code, và tự tải lại khi đường truyền bị treo. Phần này nằm trong `tools/vite/models.ts` và `src/features/showroom/engine/model-file.ts`.
 
 Bản trên claude.ai đóng gói bằng `npm run build:claude`. Bản này khác bản thường ở ba chỗ:
 
-- Mô hình 3D nằm trong file `.json` (cùng dữ liệu, dạng base64), vì khách mở link công khai ở đó không nhận được file `.glb`.
+- Mô hình 3D nằm trong file `.json` (cùng dữ liệu, dạng base64), vì khách mở link công khai ở đó không nhận được file nhị phân.
 - Nút chép link dùng địa chỉ `VITE_SHARE_URL` trong `.env.claude`. Đăng ở địa chỉ khác thì sửa dòng này.
 - Nút tải ảnh tự ẩn khi trang bị đặt trong khung, vì khung đó chặn tải file.
 

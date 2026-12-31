@@ -11,7 +11,6 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "build:claude": "tsc --noEmit && vite build --mode claude",
-    "deploy": "npm run build && npx wrangler@4 deploy",
     "preview": "vite preview",
     "models": "node tools/modeler/build.ts",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tools/tsconfig.json",
