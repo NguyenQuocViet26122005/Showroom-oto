@@ -40,7 +40,6 @@ export function TestDriveDialog({ onClose }: { onClose: () => void }) {
           <dt>{t.drive.city}</dt><dd>{t.drive.cities[booking.city]}</dd>
           <dt>{t.drive.date}</dt><dd>{new Date(`${booking.date}T12:00`).toLocaleDateString(language === 'vi' ? 'vi-VN' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</dd>
         </dl>
-        <p className={styles.intro} role="status">{t.drive.done}</p>
         <div className={styles.actions}>
           <a className={buttonClass('filled')} href={car.page} target="_blank" rel="noreferrer">{t.drive.official(car.name)}</a>
           <Button variant="outlined" onClick={() => setDone(false)}>{t.drive.edit}</Button>

@@ -13,7 +13,7 @@
 }
 .field input[aria-invalid='true'] { border-color: var(--danger); }
 .error { color: var(--danger); font-size: var(--text-sm); font-weight: 400; }
-.summary { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); margin-bottom: var(--s4); padding: var(--s4); border-radius: var(--r-control); background: var(--card-sunk); }
+.summary { display: grid; grid-template-columns: auto 1fr; gap: var(--s2) var(--s5); padding: var(--s4); border-radius: var(--r-control); background: var(--card-sunk); }
 .summary dt { color: var(--ink-soft); }
 .summary dd { font-weight: 600; overflow-wrap: anywhere; }
 .actions { display: grid; gap: var(--s3); margin-top: var(--s5); }
