@@ -13,10 +13,11 @@ const NORMAL = 0.02, LIGHT = 0.08;
 /** Drops triangles nobody would miss, judged by shape, shading and baked light. Open edges stay put so neighbours still meet. */
 function simplify(part: Part, error: number): Part {
   if (part.uv || part.idx.length < 900) return part;
+  const normal = part.material === 'paint' ? 0.18 : NORMAL;
   const look = new Float32Array((part.pos.length / 3) * 4);
   for (let i = 0; i < look.length / 4; i++) look.set([part.nor[i * 3]!, part.nor[i * 3 + 1]!, part.nor[i * 3 + 2]!, part.ao?.[i] ?? 1], i * 4);
   const [idx] = MeshoptSimplifier.simplifyWithAttributes(
-    part.idx, part.pos, 3, look, 4, [NORMAL, NORMAL, NORMAL, LIGHT], null, 3, error, ['LockBorder', 'ErrorAbsolute'],
+    part.idx, part.pos, 3, look, 4, [normal, normal, normal, LIGHT], null, 3, error, ['LockBorder', 'ErrorAbsolute'],
   );
   return { ...part, idx: new Uint32Array(idx) };
 }
@@ -47,7 +48,12 @@ export async function writeGlb(path: string, nodes: Node[], error = 0.00025) {
   for (const node of nodes) {
     const mesh = doc.createMesh(node.name);
     for (const raw of node.parts) {
-      const part = compact(simplify(raw, error));
+      // Keep reflective panels precise. Dark cavities tolerate a coarser surface.
+      const tolerance = node.name !== 'exterior' ? error
+        : raw.material === 'liner' || raw.material === 'lining' ? 0.0025
+        : raw.material === 'cladding' ? 0.00044
+        : raw.material === 'paint' ? 0.00032 : error;
+      const part = compact(simplify(raw, tolerance));
       if (!part.idx.length) continue;
       count += (part.idx.length / 3) * (node.at?.length ?? 1);
       let material = materials.get(part.material);

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import type { CarId } from '@/data/cars';
 import { defaultConfiguration, fromHash, readSaved, type Configuration } from '@/data/configuration';
 import type { View } from '@/features/showroom/engine/showroom';
+import { bearingFromYaw, START_YAW } from '@/features/showroom/engine/bearing';
 import { copy, type Copy, type Language } from '@/shared/i18n';
 
 type Status = { kind: 'loading'; ratio: number } | { kind: 'ready' } | { kind: 'failed' };
@@ -31,7 +32,7 @@ export const useShowroom = create<ShowroomState>()((set, get) => ({
   view: 'exterior',
   language: initialLanguage(),
   status: { kind: 'loading', ratio: 0 },
-  bearing: 53,
+  bearing: bearingFromYaw(START_YAW),
   thumbnails: {},
   dialog: null,
   choose: (part) => set({ configuration: { ...get().configuration, ...part } }),

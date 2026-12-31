@@ -28,6 +28,10 @@
   background: rgb(33 24 26 / 0.82);
 }
 .chip { flex: none; width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 0 1px rgb(255 255 255 / 0.5); }
+@media (max-width: 374px) {
+  .name { padding-inline: var(--s1); gap: var(--s1); font-size: 0.75rem; }
+  .chip { width: 10px; height: 10px; }
+}
 .check {
   position: absolute;
   inset: 6px 6px auto auto;

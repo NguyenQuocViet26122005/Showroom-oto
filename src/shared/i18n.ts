@@ -4,7 +4,6 @@ export type Language = 'en' | 'vi';
 
 const en = {
   title: (car: string) => `${car} Virtual Showroom`,
-  concept: 'Unofficial student concept',
   chooseCar: 'Choose a car',
   body: { sedan: 'Sedan', suv: 'SUV' },
   switchLanguage: 'Xem bằng tiếng Việt',
@@ -25,7 +24,7 @@ const en = {
   interiorFinish: 'Interior finish',
   save: 'Save configuration',
   book: 'Book a test drive',
-  note: 'Proposed virtual showroom concept — illustrative mock-up. Student project, not affiliated with Volvo Cars.',
+  note: 'Independent 3D simulation. No affiliation with Volvo Cars.',
   close: 'Close',
   saved: {
     title: 'Configuration saved',
@@ -59,7 +58,6 @@ export type Copy = typeof en;
 
 const vi: Copy = {
   title: (car) => `Showroom ảo ${car}`,
-  concept: 'Đồ án, không chính thức',
   chooseCar: 'Chọn xe',
   body: { sedan: 'Sedan', suv: 'SUV' },
   switchLanguage: 'View in English',
@@ -80,7 +78,7 @@ const vi: Copy = {
   interiorFinish: 'Chất liệu nội thất',
   save: 'Lưu cấu hình',
   book: 'Đặt lái thử',
-  note: 'Ý tưởng showroom ảo, hình ảnh mang tính minh hoạ. Đồ án sinh viên, không thuộc Volvo Cars.',
+  note: 'Bản mô phỏng 3D độc lập, không thuộc Volvo Cars.',
   close: 'Đóng',
   saved: {
     title: 'Đã lưu cấu hình',

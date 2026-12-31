@@ -28,3 +28,8 @@
 .readout { display: grid; justify-items: center; align-items: center; min-height: 44px; padding: 0 var(--s2); border-radius: 8px; font-variant-numeric: tabular-nums; }
 .readout span { grid-area: 1 / 1; white-space: nowrap; opacity: 0; transition: opacity var(--fast); }
 .readout span[data-shown='true'] { opacity: 1; }
+@media (max-width: 359px) {
+  .pill { font-size: 0.875rem; }
+  .pill button { width: 44px; }
+  .readout { padding-inline: var(--s1); }
+}

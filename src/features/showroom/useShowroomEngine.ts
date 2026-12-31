@@ -32,6 +32,12 @@ export function useShowroomEngine(engine: RefObject<Showroom | null>, host: RefO
     const unsubscribe = subscribe((now, before) => {
       if (now.configuration !== before.configuration) showroom.apply(now.configuration);
       if (now.view !== before.view) showroom.setView(now.view);
+      // On short phones the finish picker can be a full viewport below the car.
+      if (now.view !== before.view || now.configuration.upholstery !== before.configuration.upholstery) {
+        const rect = canvas.getBoundingClientRect();
+        if (rect.top < -rect.height * 0.25 && matchMedia('(max-width: 999px)').matches)
+          canvas.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+      }
     });
     return () => {
       unsubscribe();

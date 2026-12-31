@@ -42,7 +42,7 @@ export function SaveDialog({ takePicture, onClose }: Props) {
 
   return (
     <Dialog title={t.saved.title} onClose={onClose}>
-      <div className={styles.picture}>{picture && <img src={picture} alt={t.saved.picture(car.name, paint)} width="1600" height="900" />}</div>
+      <div className={styles.picture}>{picture && <img src={picture} alt={t.saved.picture(car.name, paint)} width="1920" height="1080" />}</div>
       <p className={styles.summary}>
         <strong>{car.name}</strong>
         <span>{paint}, {findUpholstery(configuration.upholstery).name}</span>

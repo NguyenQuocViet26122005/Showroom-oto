@@ -4,7 +4,7 @@ Showroom ảo tương tác cho **Volvo ES90** (sedan) và **EX90** (SUV): xoay x
 
 **Xem trực tiếp:** https://showroom-oto.pages.dev
 
-> Đây là bản ý tưởng cho đồ án sinh viên, không thuộc Volvo Cars. Form lái thử không gửi hay lưu gì cả.
+> Đây là bản mô phỏng 3D độc lập, không thuộc Volvo Cars. Form lái thử không gửi hay lưu gì cả.
 
 ## Chạy thử
 
@@ -72,7 +72,7 @@ Nếu nhóm có mô hình được cấp phép, có thể thay file trong `publi
 
 ## Đưa lên mạng
 
-Tên và kiểu dáng xe thuộc về Volvo Cars. Trang đang có nhãn "Đồ án, không chính thức" ở đầu trang, dòng ghi chú ở cuối trang và thẻ `noindex` để máy tìm kiếm bỏ qua; hãy giữ cả ba khi chia sẻ link công khai.
+Tên và kiểu dáng xe thuộc về Volvo Cars. Trang có ghi chú về bản mô phỏng độc lập ở cuối trang và thẻ `noindex` để máy tìm kiếm bỏ qua.
 
 Trang chính chạy trên Cloudflare Pages và nối thẳng với repo này: đẩy code lên nhánh `main` là trang tự cập nhật. Cài đặt bên Cloudflare: lệnh đóng gói `npm run build`, thư mục kết quả `dist`, phiên bản Node lấy từ `.node-version`.
 

@@ -3,7 +3,7 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "description": "Student concept: an interactive 3D showroom for the Volvo ES90 and EX90.",
+  "description": "An independent 3D showroom for the Volvo ES90 and EX90.",
   "engines": {
     "node": ">=22.18"
   },

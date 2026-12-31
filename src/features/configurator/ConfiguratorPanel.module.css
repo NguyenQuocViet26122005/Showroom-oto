@@ -4,18 +4,19 @@
 .choices hr { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--line); }
 .actions { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); padding: var(--s4) var(--s5); }
 
-/* Phones: the two actions stay within reach while the choices scroll */
+/* Keep all paint options visible as the panel enters the phone viewport. */
 @media (max-width: 999px) {
   .panel { border-radius: var(--r-card) var(--r-card) 0 0; }
   .choices { padding-inline: max(var(--s4), env(safe-area-inset-left)) max(var(--s4), env(safe-area-inset-right)); }
   .actions {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
     padding: var(--s3) var(--s4) max(var(--s3), env(safe-area-inset-bottom));
     background: var(--card);
     border-top: 1px solid var(--line);
   }
+}
+@media (max-width: 480px) {
+  .choices { gap: var(--s4); padding-block: var(--s4); }
+  .actions > button { padding-inline: var(--s2); }
 }
 @media (min-width: 1000px) {
   .panel { max-height: 100%; border-radius: var(--r-card); box-shadow: var(--shadow-card); overflow: hidden; }

@@ -41,7 +41,7 @@ export class CarPaint extends THREE.MeshPhysicalMaterial {
   };
 
   constructor() {
-    super({ clearcoat: 1, clearcoatRoughness: 0.035, envMapIntensity: 1 });
+    super({ clearcoat: 1, clearcoatRoughness: 0.085, specularIntensity: 0.68 });
     this.onBeforeCompile = (shader) => {
       shadeByOcclusion(shader);
       Object.assign(shader.uniforms, this.sweep);
@@ -65,15 +65,37 @@ export class CarPaint extends THREE.MeshPhysicalMaterial {
     s.uFromColor.value.copy(s.uToColor.value);
     s.uFromFinish.value.copy(s.uToFinish.value);
     s.uToColor.value.set(paint.color);
-    s.uToFinish.value.set(paint.metalness, paint.roughness);
+    s.uToFinish.value.set(paint.metalness, paint.roughness * 0.77);
   }
 }
 
 const standard = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial(p);
 
+/** Diagonal cuts across the shoulders, anchored in wheel space. Fade the
+ * grooves below a pixel to avoid flickering when the wheel rolls. */
+function tyreRubber() {
+  const rubber = standard({ color: 0x2c2b2b, roughness: 0.77 });
+  rubber.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTyre;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvTyre = position;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vTyre;')
+      .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+        float radius = length(vTyre.xy);
+        float rib = atan(vTyre.y, vTyre.x) * (64.0 / PI2) + 3.0 * abs(vTyre.z);
+        float fade = 1.0 - smoothstep(0.24, 0.65, fwidth(rib));
+        float tread = smoothstep(0.88, 0.96, radius) * fade;
+        float cut = tread * (1.0 - smoothstep(0.055, 0.17, abs(fract(rib) - 0.5)));
+        diffuseColor.rgb *= 1.0 - 0.75 * cut;
+        roughnessFactor += 0.2 * cut;`);
+  };
+  return rubber;
+}
+
 /** Keyed by the material names the modeler writes into the GLB. */
 export function createExteriorMaterials(paint: CarPaint, plate: THREE.Texture): Record<string, THREE.Material> {
-  const glass = occluded(new THREE.MeshPhysicalMaterial({ color: 0x0b0d0e, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.72, specularIntensity: 1, envMapIntensity: 1.1, depthWrite: false }));
+  const glass = occluded(new THREE.MeshPhysicalMaterial({ color: 0x192329, roughness: 0.078, ior: 1.56, transparent: true, opacity: 0.59, depthWrite: false }));
   return {
     paint,
     glass,
@@ -86,15 +108,15 @@ export function createExteriorMaterials(paint: CarPaint, plate: THREE.Texture): 
     liner: occluded(standard({ color: 0x050505, roughness: 1, envMapIntensity: 0.12 })),
     lining: standard({ color: 0x1b1b1c, roughness: 0.95, envMapIntensity: 0.35 }),
     headliner: standard({ color: 0x8b857d, roughness: 0.95, envMapIntensity: 0.35 }),
-    chrome: standard({ color: 0xd9dadb, roughness: 0.16, metalness: 1 }),
+    chrome: standard({ color: 0xe6e8e9, roughness: 0.19, metalness: 0.88 }),
     mirror: standard({ color: 0x9fa6aa, roughness: 0.03, metalness: 1 }),
     drl: new THREE.MeshBasicMaterial({ color: 0xf6f9ff, toneMapped: false }),
-    tailLamp: new THREE.MeshBasicMaterial({ color: 0xe3101c, toneMapped: false }),
+    tailLamp: standard({ color: 0xb00911, emissive: 0xd60612, roughness: 0.18 }),
     plate: standard({ map: plate, roughness: 0.4 }),
-    tyre: standard({ color: 0x0c0c0c, roughness: 0.88, envMapIntensity: 0.5 }),
-    rimBright: standard({ color: 0xcfd1d3, roughness: 0.24, metalness: 1 }),
-    rimDark: new THREE.MeshPhysicalMaterial({ color: 0x0a0a0b, roughness: 0.3, clearcoat: 0.8, clearcoatRoughness: 0.1 }),
-    disc: standard({ color: 0x77797b, roughness: 0.4, metalness: 0.9 }),
+    tyre: tyreRubber(),
+    rimBright: standard({ color: 0xd8dbde, roughness: 0.205, metalness: 0.97 }),
+    rimDark: standard({ color: 0x25262a, roughness: 0.23, metalness: 0.76 }),
+    disc: standard({ color: 0x5a5855, roughness: 0.46, metalness: 0.82 }),
     caliper: standard({ color: 0x232425, roughness: 0.5, metalness: 0.3 }),
   };
 }

@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
-import { bearingFromYaw, sideOf } from './bearing';
+import { bearingFromYaw, sideOf, START_YAW } from './bearing';
 
 it('starts at the front left, like the concept picture', () => {
-  expect(bearingFromYaw(37)).toBe(53);
-  expect(sideOf(bearingFromYaw(37))).toBe('frontLeft');
+  expect(bearingFromYaw(START_YAW)).toBe(45);
+  expect(sideOf(bearingFromYaw(START_YAW))).toBe('frontLeft');
 });
 
 it('stays within one turn however far the car is spun', () => {

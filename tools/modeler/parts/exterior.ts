@@ -43,6 +43,7 @@ export function buildExterior(spec: CarSpec, h: number, draft: boolean): { parts
   const archGap = (x: number, y: number) => Math.min(Math.hypot(x - axles[0], y - wheel.radius), Math.hypot(x - axles[1], y - wheel.radius)) - wheel.arch;
   if (!draft) skin = refine(skin, (x, y, z) => {
     if (Math.abs(archGap(x, y)) < 0.03 && Math.abs(z) > 0.6) return 0.0085;
+    if (Math.abs(z) > 0.85 && Math.abs(y - (spec.cabin.belt - 0.22 + 0.03 * (x - 2))) < 0.085) return 0.009;
     if (spec.spoiler && x > 4.5 && y > 1.52) return 0.009;
     return x < 0.3 || x > spec.length - 0.14 ? 0.0105 : 1;
   }, shell, 2);
@@ -53,7 +54,11 @@ export function buildExterior(spec: CarSpec, h: number, draft: boolean): { parts
   });
   for (const [name, mesh] of groups) {
     parts.push(finish(name, mesh, shell));
-    if (name === 'paint') parts.push(finish('lining', mesh, shell, -0.018, true));
+    if (name === 'paint') {
+      // Keep an unbroken return under the windscreen, above the door cards and behind the shelf.
+      const lining = groupBy(mesh, (_x, y) => y > 0.61 ? 'inside' : 'hidden');
+      parts.push(finish('lining', lining.get('inside')!, shell, -0.018, true));
+    }
     if (name === 'roofGlass') parts.push(finish('headliner', mesh, shell, -0.018, true));
   }
 
@@ -61,10 +66,20 @@ export function buildExterior(spec: CarSpec, h: number, draft: boolean): { parts
   both((s) => ribbon(shell, 'gloss', roundPolygon(spec.glass.side, 0.09, 5), 0.02, fromSide(s), { closed: true, lift: 0.002 }));
   for (const pillar of spec.pillars) both((s) => patch(shell, 'gloss', pillar, fromSide(s), { lift: 0.0015, size: 0.03 }));
   for (const line of spec.doors) both((s) => ribbon(shell, 'gap', spline(line, 8), GAP, fromSide(s), { lift: 0.0024 }));
-  for (const [a, b] of spec.handles) both((s) => ribbon(shell, 'gap', roundPolygon(rect(a[0], b[1], b[0], a[1]), 0.014), 0.004, fromSide(s), { closed: true, step: 0.005 }));
+  for (const [a, b] of spec.handles) {
+    const outline = roundPolygon(rect(a[0], b[1], b[0], a[1]), 0.016);
+    both((s) => patch(shell, 'gloss', outline, fromSide(s), { lift: 0.002 }));
+    both((s) => patch(shell, 'paint', roundPolygon(rect(a[0] + 0.005, b[1] + 0.009, b[0] - 0.005, a[1] - 0.004), 0.012), fromSide(s), { lift: 0.004 }));
+    both((s) => ribbon(shell, 'chrome', [[a[0] + 0.02, a[1] - 0.006], [b[0] - 0.02, a[1] - 0.006]], 0.003, fromSide(s), { lift: 0.005 }));
+  }
+  const sill = spec.doors.at(-1)!;
+  // Narrow bands conform to the concave rocker without cutting through the paint.
+  for (const drop of [0.023, 0.04, 0.057])
+    both((s) => ribbon(shell, 'gloss', spline(sill.map(([x, y]) => [x, y - drop]), 8), 0.019, fromSide(s), { lift: 0.003 }));
+  both((s) => ribbon(shell, 'chrome', spline(sill.map(([x, y]) => [x, y - 0.023]), 8), 0.008, fromSide(s), { lift: 0.005 }));
   {
     const [a, b] = spec.chargeDoor;
-    both((s) => ribbon(shell, 'gap', roundPolygon(rect(a[0], b[1], b[0], a[1]), 0.035), 0.0035, fromSide(s), { closed: true, step: 0.006 }));
+    parts.push(ribbon(shell, 'gap', roundPolygon(rect(a[0], b[1], b[0], a[1]), 0.035), 0.0035, fromSide(1), { closed: true, step: 0.006 }));
   }
 
   // --- Nose ---------------------------------------------------------------------------
@@ -72,9 +87,12 @@ export function buildExterior(spec: CarSpec, h: number, draft: boolean): { parts
   for (const flip of [false, true]) {
     const at = (p: V2[]) => (flip ? mirrorX(p) : p);
     parts.push(patch(shell, 'lens', roundPolygon(at(spec.lamps.housing), 0.018), fromFront, { size: 0.012, lift: 0.0015 }));
-    for (const bar of spec.lamps.hammer) for (const cell of cells(bar, 0.022, 0.0022)) parts.push(patch(shell, 'drl', at(cell), fromFront, { size: 0.01, lift: 0.004 }));
+    for (const bar of spec.lamps.hammer) {
+      parts.push(patch(shell, 'chrome', at(grow(bar, 0.002)), fromFront, { size: 0.012, lift: 0.003 }));
+      for (const cell of cells(bar, 0.022, 0.0016)) parts.push(patch(shell, 'drl', at(cell), fromFront, { size: 0.01, lift: 0.005 }));
+    }
     parts.push(patch(shell, 'lens', roundPolygon(at(grow(spec.lamps.drl, 0.008)), 0.01), fromFront, { size: 0.01, lift: 0.0015 }));
-    for (const cell of cells(spec.lamps.drl, 0.017, 0.002)) parts.push(patch(shell, 'drl', at(cell), fromFront, { size: 0.01, lift: 0.004 }));
+    for (const cell of cells(spec.lamps.drl, 0.046, 0.007)) parts.push(patch(shell, 'mirror', at(cell), fromFront, { size: 0.01, lift: 0.004 }));
   }
   parts.push(...ironMark(shell, spec));
   {

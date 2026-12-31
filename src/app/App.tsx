@@ -38,8 +38,8 @@ export function App() {
   }, []);
   useEffect(() => {
     document.documentElement.lang = language;
-    document.title = `${title} (${t.concept})`;
-  }, [language, title, t]);
+    document.title = title;
+  }, [language, title]);
 
   return (
     <div className={styles.showroom} data-view={view} style={{ '--tint': findPaint(configuration.paint).color } as CSSProperties}>
@@ -47,10 +47,7 @@ export function App() {
       <div className={styles.top}>
         <Header />
         <h1>{title}</h1>
-        <div className={styles.under}>
-          <ViewTabs />
-          <p className={styles.concept}>{t.concept}</p>
-        </div>
+        <ViewTabs />
       </div>
       <main className={styles.panel}><ConfiguratorPanel /></main>
       <footer className={styles.note}>{t.note}</footer>

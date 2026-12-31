@@ -20,9 +20,13 @@
 @media (hover: hover) { .cars label:not(:has(input:checked)):hover { color: var(--ink); background: rgb(255 255 255 / 0.35); } }
 .language { min-width: 44px; min-height: 44px; margin-left: auto; border: 0; border-radius: 999px; background: transparent; font-weight: 600; font-size: var(--text-sm); }
 @media (hover: hover) { .language:hover { background: rgb(255 255 255 / 0.4); } }
-@media (max-width: 420px) {
+@media (max-width: 460px) {
   .header { gap: var(--s2); }
   .brand { letter-spacing: 0.2em; }
   .cars { padding-left: var(--s2); }
   .cars label { padding-inline: 0.625rem; }
+}
+@media (max-width: 374px) {
+  .cars small { display: none; }
+  .cars label { align-items: center; }
 }

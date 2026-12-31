@@ -7,25 +7,36 @@ import { fetchModel } from './model-file';
 import { createExteriorMaterials, createInteriorMaterials, tintInterior, type CarPaint } from './materials';
 import { createBossBadge, createCentreScreen, createClusterScreen, createPlate, createWheelKeys } from './screens';
 import { createGroundShadow } from './studio';
+import { mountWheels } from './wheels';
 
 interface Shared { loader: GLTFLoader; paint: CarPaint; grains: Grains; cabinLight: THREE.Texture }
 
-function dress(root: THREE.Object3D, materials: Record<string, THREE.Material>) {
+// Large silhouettes remain visible through tinted windows. Small fittings need
+// their detailed materials only when the camera is in the cabin.
+const throughGlass = new Set(['seat', 'seatPerf', 'dashTop', 'wheel', 'black', 'mirror', 'carpet']);
+const outsideOnly = new Set(['liner', 'grille', 'plate', 'tailLamp', 'drl', 'chrome']);
+
+function dress(root: THREE.Object3D, materials: Record<string, THREE.Material>, hide: (name: string) => boolean) {
+  const details: THREE.Mesh[] = [];
   root.traverse((o) => {
     if (!(o instanceof THREE.Mesh)) return;
     const name = (o.material as THREE.Material).name;
     const material = materials[name];
     if (!material) throw new Error(`The model uses an unknown material: ${name}`);
     o.material = material;
+    if (hide(name)) details.push(o);
   });
+  return details;
 }
 
 /** One car on the turntable: body, wheels that roll, cabin and contact shadow. */
 export class CarModel {
   readonly group = new THREE.Group();
-  private readonly wheels: THREE.Group[] = [];
-  private readonly radius: number;
+  private readonly wheels: ReturnType<typeof mountWheels>;
   private readonly shadow: THREE.Mesh;
+  private readonly outsideDetails: THREE.Mesh[];
+  private cabinDetails: THREE.Mesh[] = [];
+  private inside = false;
   private cabin: Promise<void> | null = null;
   cabinReady = false;
 
@@ -36,22 +47,11 @@ export class CarModel {
     private readonly exterior: Record<string, THREE.Material>,
     private readonly interior: Record<string, THREE.Material>,
   ) {
-    dress(body, exterior);
+    this.outsideDetails = dress(body, exterior, (name) => outsideOnly.has(name));
     this.shadow = createGroundShadow(car);
     this.group.add(body, this.shadow);
     this.group.updateMatrixWorld(true);
-    let radius = 0.35;
-    for (const wheel of [0, 1, 2, 3].map((i) => body.getObjectByName(`wheel_${i}`))) {
-      if (!wheel) continue;
-      const box = new THREE.Box3().setFromObject(wheel), hub = new THREE.Group();
-      box.getCenter(hub.position);
-      radius = (box.max.y - box.min.y) / 2;
-      this.group.add(hub);
-      hub.updateMatrixWorld(true);
-      hub.attach(wheel);
-      this.wheels.push(hub);
-    }
-    this.radius = radius;
+    this.wheels = mountWheels(body, this.group, exterior.caliper);
   }
 
   static async load(car: Car, shared: Shared, onProgress: (ratio: number) => void): Promise<CarModel> {
@@ -68,8 +68,9 @@ export class CarModel {
   /** The cabin is a second file, so the car itself can appear sooner. */
   loadCabin(onProgress: (ratio: number) => void): Promise<void> {
     this.cabin ??= fetchModel(`${this.car.id}-interior`, onProgress).then((file) => this.shared.loader.parseAsync(file, '')).then(({ scene }) => {
-      dress(scene, this.interior);
+      this.cabinDetails = dress(scene, this.interior, (name) => !throughGlass.has(name));
       this.group.add(scene);
+      this.setInside(this.inside);
       this.cabinReady = true;
     }).catch((error: unknown) => {
       this.cabin = null; // allow another try
@@ -84,16 +85,20 @@ export class CarModel {
 
   /** From inside, the windows should be clear and seen from their back faces. */
   setInside(inside: boolean) {
+    this.inside = inside;
+    for (const detail of this.cabinDetails) detail.visible = inside;
+    for (const detail of this.outsideDetails) detail.visible = !inside;
+    this.wheels.show(!inside);
     const glass = this.exterior.glass as THREE.MeshPhysicalMaterial;
     glass.side = inside ? THREE.BackSide : THREE.FrontSide;
-    glass.opacity = inside ? 0.1 : 0.72;
+    glass.opacity = inside ? 0.1 : 0.59;
     this.shadow.visible = !inside;
   }
 
   /** Moves the car along its own length and rolls the wheels to match. */
   drive(x: number) {
     this.group.position.x = x;
-    for (const hub of this.wheels) hub.rotation.z = -x / this.radius;
+    this.wheels.roll(x);
   }
 
   dispose() {
@@ -103,6 +108,8 @@ export class CarModel {
       if ('map' in m && m.map instanceof THREE.Texture) m.map.dispose();
       m.dispose();
     }
-    (this.shadow.material as THREE.Material).dispose();
+    const shadow = this.shadow.material as THREE.MeshBasicMaterial;
+    shadow.map?.dispose();
+    shadow.dispose();
   }
 }

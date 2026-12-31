@@ -50,7 +50,7 @@ export function lathe(material: string, profile: V2[], segments = 72, angle = 32
 }
 
 /** A plate cut to `outline` in the xy plane, dished by `face(r)`, with a chamfered rim. */
-export function plate(material: string, outline: V2[], face: (r: number) => number, depth: number, chamfer = 0.0025): Part {
+export function plate(material: string, outline: V2[], face: (r: number, x: number, y: number) => number, depth: number, chamfer = 0.0025): Part {
   const n = outline.length;
   const area = outline.reduce((s, [x, y], i) => { const [u, v] = outline[(i + 1) % n]!; return s + x * v - u * y; }, 0);
   const loop = area > 0 ? outline : [...outline].reverse();
@@ -63,11 +63,11 @@ export function plate(material: string, outline: V2[], face: (r: number) => numb
   const pos: number[] = [], idx: number[] = [...flat.idx];
   for (let i = 0; i < flat.pos.length; i += 3) {
     const x = flat.pos[i]!, y = flat.pos[i + 1]!;
-    pos.push(x, y, face(Math.hypot(x, y)));
+    pos.push(x, y, face(Math.hypot(x, y), x, y));
   }
   const ring = (points: V2[], drop: number) => {
     const start = pos.length / 3;
-    for (const [x, y] of points) pos.push(x, y, face(Math.hypot(x, y)) - drop);
+    for (const [x, y] of points) pos.push(x, y, face(Math.hypot(x, y), x, y) - drop);
     return start;
   };
   const a = ring(inset, 0), b = ring(loop, chamfer), c = ring(loop, depth);

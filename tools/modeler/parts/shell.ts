@@ -29,8 +29,16 @@ export function createShell(spec: CarSpec): Field {
     const r = Math.sqrt(ax * ax + ay * ay);
 
     const flare = lower.flare * (1 - smoothstep(wheel.arch + 0.05, wheel.arch + 0.15, r)) * smoothstep(0.22, 0.42, y);
-    const top = (y - deck(x) + lower.deckCrown * z2) / hyp(deckSlope(x));
-    const side = z - plan(x) + inset(y) - flare;
+    // A shallow pair of swages from the lights to the windscreen.
+    const hood = x < 1.7 ? 0.011 * smoothstep(0.14, 0.55, x) * smoothstep(1.68, 1.23, x)
+      * Math.exp(-(((z - 0.49 - 0.13 * x) / 0.066) ** 2)) : 0;
+    const top = (y - deck(x) + lower.deckCrown * z2 - hood) / hyp(deckSlope(x));
+    // Sculpt the shoulder and lower door, fading both into the wheel arches.
+    const shoulder = y - (cabin.belt - 0.22 + 0.03 * (x - 2));
+    const sill = y - (spec.rails ? 0.44 : 0.39) - 0.027 * (x - 1.5);
+    const crease = 0.009 * Math.exp(-((shoulder / 0.049) ** 2)) * smoothstep(0.3, 1.35, x) * smoothstep(4.86, 4.02, x);
+    const scallop = 0.018 * Math.exp(-((sill / 0.073) ** 2)) * smoothstep(1.32, 1.84, x) * smoothstep(3.64, 3.05, x);
+    const side = z - plan(x) + inset(y) - flare - crease + scallop;
     let d = smax(top, side, lower.shoulder);
 
     const cx = x < mid ? x - cabin.screenWrap * z2 * (1 - smoothstep(mid - 1.1, mid, x)) : x + cabin.backWrap * z2 * smoothstep(mid, mid + 1.2, x);

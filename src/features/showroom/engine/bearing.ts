@@ -1,3 +1,5 @@
+export const START_YAW = 45;
+
 /** The turntable's own angle, turned into degrees walked around the car: 0 is head-on, 90 its left side. */
 export const bearingFromYaw = (yaw: number): number => Math.round((((90 - yaw) % 360) + 360) % 360) % 360;
 
