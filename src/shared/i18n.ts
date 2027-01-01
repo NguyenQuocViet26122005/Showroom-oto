@@ -28,7 +28,6 @@ const en = {
   interiorFinish: 'Interior finish',
   save: 'Save configuration',
   book: 'Book a test drive',
-  note: 'Independent 3D simulation. No affiliation with Volvo Cars.',
   close: 'Close',
   saved: {
     title: 'Configuration saved',
@@ -85,7 +84,6 @@ const vi: Copy = {
   interiorFinish: 'Chất liệu nội thất',
   save: 'Lưu cấu hình',
   book: 'Đặt lái thử',
-  note: 'Bản mô phỏng 3D độc lập, không thuộc Volvo Cars.',
   close: 'Đóng',
   saved: {
     title: 'Đã lưu cấu hình',

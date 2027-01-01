@@ -23,7 +23,6 @@
   background: linear-gradient(var(--wall) 45%, var(--floor) 55%);
 }
 .panel { order: 3; position: relative; z-index: 1; }
-.note { order: 4; padding: var(--s4); font-size: var(--text-xs); color: var(--ink-soft); background: var(--card); }
 @media (max-width: 374px) {
   .top h1 { font-size: 1.625rem; }
 }
@@ -37,7 +36,7 @@
 @media (min-width: 1000px) {
   .showroom {
     display: grid;
-    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) 25.5rem;
+    grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 25.5rem;
     height: 100dvh;
     min-height: 34rem;
     column-gap: var(--s5);
@@ -47,7 +46,6 @@
   .top { grid-area: 1 / 1; padding: 0; }
   .panel { grid-area: 1 / 2 / 3 / 3; min-height: 0; align-self: center; max-height: 100%; display: flex; }
   .panel > * { width: 100%; }
-  .note { grid-area: 3 / 1 / 4 / 3; padding: var(--s3) 0 0; background: none; z-index: 1; pointer-events: none; }
 }
 @media (min-width: 1000px) and (max-height: 700px) {
   .showroom { padding-block: var(--s3); }
@@ -69,9 +67,8 @@
     pointer-events: none;
   }
   .showroom[data-view='interior']::before { opacity: 1; }
-  /* An enlarged car can pass behind the heading, which then needs its own ground */
-  .showroom[data-view='exterior']::before { height: 13rem; background: linear-gradient(color-mix(in oklab, var(--wall) 94%, transparent) 55%, transparent); }
+  /* Soften the window frames behind the title and controls. */
+  .showroom[data-view='exterior']::before { height: 14rem; opacity: 0.88; background: linear-gradient(color-mix(in oklab, var(--wall) 94%, transparent) 55%, transparent); }
   .showroom[data-view='exterior'][data-enlarged='true']::before { opacity: 1; }
   .showroom[data-view='interior'] .top { --ink: #fbf6f5; --ink-soft: #d9cdcc; --accent: #ffd5dd; --line-strong: #a79799; color: var(--ink); }
-  .showroom:is([data-view='interior'], [data-enlarged='true']) .note { width: fit-content; padding: var(--s1) var(--s3); margin-top: var(--s2); border-radius: 8px; background: var(--card); }
 }

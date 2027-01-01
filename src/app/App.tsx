@@ -50,7 +50,6 @@ export function App() {
         <ViewTabs />
       </div>
       <main className={styles.panel}><ConfiguratorPanel /></main>
-      <footer className={styles.note}>{t.note}</footer>
       {dialog === 'save' && <SaveDialog takePicture={() => engine.current?.photographCar() ?? Promise.resolve(null)} onClose={() => open(null)} />}
       {dialog === 'drive' && <TestDriveDialog onClose={() => open(null)} />}
     </div>
